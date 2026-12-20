@@ -138,6 +138,11 @@ await test('별실 안에서만 채팅·건배가 공유되고, 주문은 알바
   assert.deepEqual([mv.x, mv.y], [40, 770]);
   const svg = await fetch(BASE + served.dish.imageUrl);
   assert.equal(svg.headers.get('content-type'), 'image/svg+xml');
+  assert.match(served.dish.imageUrl, /^\/api\/dishes\/image\?v=2/, '메뉴판에 없는 안주는 생성 그림');
+  hall.ws.send(JSON.stringify({ op: 'order', dish: '계란 말이' }));
+  const menuDish = (await waitFor(hall.events, 'dish.served')).dish;
+  assert.equal(menuDish.imageUrl, '/assets/dishes/gyeranmari.svg', '메뉴판 안주는 고정 그림');
+  assert.equal((await fetch(BASE + menuDish.imageUrl)).status, 200);
 });
 
 await test('우클릭 상호작용, 소품 바꾸기, 새로고침 복귀', async () => {

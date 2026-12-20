@@ -20,40 +20,71 @@ const DESCRIPTIONS = [
   (n) => `${n}, 밤이 깊을수록 더 맛있는 안주예요.`,
 ];
 
+/** 메뉴판 안주는 그려 둔 그림을 쓴다(static/assets/dishes). 흔한 다른 이름도 같은 그림으로. */
+const MENU_ART = {
+  계란말이: 'gyeranmari', 달걀말이: 'gyeranmari',
+  치킨: 'chicken', 후라이드치킨: 'chicken', 프라이드치킨: 'chicken', 통닭: 'chicken',
+  감자튀김: 'fries', 감튀: 'fries',
+  오뎅탕: 'odeng', 어묵탕: 'odeng', 오뎅: 'odeng', 어묵: 'odeng',
+  골뱅이무침: 'golbaengi', 골뱅이: 'golbaengi', 골뱅이소면: 'golbaengi',
+  노가리: 'nogari',
+};
+
 /** @returns {{name:string, imageUrl:string, description:string, generator:string}} */
 export function generateDish(name) {
-  const h = hash(dishKey(name));
+  const key = dishKey(name);
+  const h = hash(key);
+  const art = Object.hasOwn(MENU_ART, key) ? MENU_ART[key] : null;
   return {
     name,
-    imageUrl: `/api/dishes/image?name=${encodeURIComponent(name)}`,
+    imageUrl: art ? `/assets/dishes/${art}.svg` : `/api/dishes/image?v=2&name=${encodeURIComponent(name)}`,
     description: DESCRIPTIONS[h % DESCRIPTIONS.length](name),
-    generator: 'placeholder',
+    generator: art ? 'menu-art' : 'placeholder',
   };
 }
 
-/** 메뉴명 해시로 결정되는 SVG 접시. 사용자 텍스트는 SVG 에 넣지 않는다. */
+// 메뉴판에 없는 안주: 따뜻한 색만 쓴다(초록·파랑 음식은 맛없어 보인다). [윗색, 아랫색, 건더기색]
+const WARM = [
+  ['#f0b045', '#b56a1c', '#f9d58a'],   // 노릇한 튀김·전
+  ['#e0502f', '#96280f', '#f59a5c'],   // 매콤한 볶음·무침
+  ['#c98445', '#7a4519', '#e9b97a'],   // 구이·조림
+  ['#f4d993', '#cfa043', '#fff1c4'],   // 치즈·크림
+];
+
+/** 메뉴명 해시로 결정되는 접시 그림(SVG). 사용자 텍스트는 그림에 넣지 않는다. */
 export function dishSvg(name) {
   const h = hash(dishKey(name));
-  const hue = h % 360;
-  const hue2 = (h >>> 8) % 360;
+  const [top, bottom, chunk] = WARM[h % WARM.length];
   let bits = '';
-  for (let i = 0; i < 7; i++) {
-    const a = (((h >>> (i * 3)) & 0xff) / 255) * Math.PI * 2 + i;
-    const r = 18 + ((h >>> i) & 15);
-    const cx = (128 + Math.cos(a) * r).toFixed(1);
-    const cy = (118 + Math.sin(a) * r * 0.6).toFixed(1);
-    const rx = 10 + ((i * 7 + h) % 12);
-    const ry = 7 + ((i * 5 + h) % 8);
-    bits += `<ellipse cx='${cx}' cy='${cy}' rx='${rx}' ry='${ry}' fill='hsl(${(hue + i * 12) % 360},70%,${38 + i * 4}%)'/>`;
+  for (let i = 0; i < 9; i++) {
+    const a = (((h >>> (i * 3)) & 0xff) / 255) * Math.PI * 2 + i * 0.7;
+    const r = 12 + ((h >>> (i + 3)) & 31);
+    const cx = (128 + Math.cos(a) * r * 1.5).toFixed(1);
+    const cy = (112 + Math.sin(a) * r * 0.55).toFixed(1);
+    const rx = 11 + ((i * 7 + h) % 9);
+    const ry = 8 + ((i * 5 + h) % 6);
+    const rot = ((h >>> i) % 60) - 30;
+    bits += `<ellipse cx='${cx}' cy='${cy}' rx='${rx}' ry='${ry}' transform='rotate(${rot} ${cx} ${cy})' fill='${i % 3 ? chunk : top}' stroke='${bottom}' stroke-width='2.5'/>`;
+  }
+  let garnish = '';
+  for (let i = 0; i < 6; i++) {
+    const gx = 84 + ((h >>> (i * 4)) % 88);
+    const gy = 96 + ((h >>> (i * 3 + 1)) % 30);
+    garnish += i % 2
+      ? `<rect x='${gx}' y='${gy}' width='9' height='4' rx='2' fill='#6aa84f' transform='rotate(${(i * 37) % 180} ${gx} ${gy})'/>`
+      : `<circle cx='${gx}' cy='${gy}' r='2' fill='#fff7df'/>`;
   }
   return `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 200' width='256' height='200'>
-<defs><radialGradient id='g' cx='50%' cy='45%' r='60%'><stop offset='0' stop-color='#fff8ec'/><stop offset='1' stop-color='#d9cbb4'/></radialGradient></defs>
-<ellipse cx='128' cy='132' rx='112' ry='50' fill='#00000033'/>
-<ellipse cx='128' cy='122' rx='108' ry='50' fill='url(#g)' stroke='#a8957a' stroke-width='3'/>
-<ellipse cx='128' cy='120' rx='80' ry='34' fill='hsl(${hue2},45%,88%)'/>
-<ellipse cx='128' cy='116' rx='60' ry='28' fill='hsl(${hue},65%,42%)'/>
+<defs><radialGradient id='pl' cx='50%' cy='40%' r='65%'><stop offset='0' stop-color='#fffaf0'/><stop offset='1' stop-color='#e2d5bf'/></radialGradient>
+<linearGradient id='food' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='${top}'/><stop offset='1' stop-color='${bottom}'/></linearGradient></defs>
+<ellipse cx='128' cy='150' rx='112' ry='40' fill='#000' fill-opacity='.19'/>
+<ellipse cx='128' cy='138' rx='110' ry='44' fill='url(#pl)' stroke='#b9a686' stroke-width='3'/>
+<ellipse cx='128' cy='136' rx='84' ry='31' fill='#f6ecd9' stroke='#e0d2b8' stroke-width='2'/>
+<path d='M58 132 q4 -46 70 -48 q66 2 70 48 q-8 26 -70 26 q-62 0 -70 -26 z' fill='url(#food)' stroke='${bottom}' stroke-width='3'/>
 ${bits}
-<path d='M100 60 q8 -18 0 -34 M128 56 q8 -18 0 -36 M156 60 q8 -18 0 -34' stroke='#ffffffaa' stroke-width='4' fill='none' stroke-linecap='round'/>
+<path d='M82 100 q46 -22 92 0' stroke='#ffffff66' stroke-width='5' fill='none' stroke-linecap='round'/>
+${garnish}
+<path d='M92 52 q10 -16 0 -32 M128 46 q10 -16 0 -34 M164 52 q10 -16 0 -32' stroke='#ffffffb0' stroke-width='5' fill='none' stroke-linecap='round'/>
 </svg>`;
 }
 

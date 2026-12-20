@@ -433,7 +433,7 @@ export class Space extends DurableObject {
 
   /** 요리 캐시: 같은 메뉴는 한 번만 만든다. 객체가 이벤트를 하나씩 처리하므로 동시 주문도 생성은 1회. */
   async #dish(name) {
-    const key = `dish:${dishKey(name)}`;
+    const key = `dish2:${dishKey(name)}`;   // 접두어를 바꾸면 예전에 캐시된 요리가 새로 만들어진다
     let dish = await this.ctx.storage.get(key);
     if (!dish) {
       dish = { ...generateDish(name), createdAt: Date.now() };

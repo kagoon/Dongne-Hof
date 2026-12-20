@@ -21,32 +21,38 @@ public class DishImageController {
     @GetMapping(value = "/api/dishes/image", produces = "image/svg+xml")
     public ResponseEntity<String> image(@RequestParam String name) {
         String clean = TextSanitizer.clean(name, 20);
-        int h = DishCache.normalizeKey(clean).hashCode();
-        float hue = Math.floorMod(h, 360);
-        float hue2 = Math.floorMod(h >> 8, 360);
-        int bits = Math.abs(h);
-        StringBuilder bits3 = new StringBuilder();
-        for (int i = 0; i < 7; i++) {
-            double a = (bits >> (i * 3) & 0xff) / 255.0 * Math.PI * 2 + i;
-            double r = 18 + ((bits >> i) & 15);
-            double cx = 128 + Math.cos(a) * r;
-            double cy = 118 + Math.sin(a) * r * 0.6;
-            bits3.append(String.format(
-                    "<ellipse cx='%.1f' cy='%.1f' rx='%d' ry='%d' fill='hsl(%.0f,70%%,%d%%)'/>",
-                    cx, cy, 10 + (i * 7 + bits) % 12, 7 + (i * 5 + bits) % 8, (hue + i * 12) % 360, 38 + i * 4));
+        int h = DishCache.normalizeKey(clean).hashCode() & 0x7fffffff;
+        // 따뜻한 색만 쓴다(초록·파랑 음식은 맛없어 보인다). {윗색, 아랫색, 건더기색}
+        String[][] warm = {
+                {"#f0b045", "#b56a1c", "#f9d58a"}, {"#e0502f", "#96280f", "#f59a5c"},
+                {"#c98445", "#7a4519", "#e9b97a"}, {"#f4d993", "#cfa043", "#fff1c4"}};
+        String[] c = warm[h % warm.length];
+        StringBuilder bits = new StringBuilder();
+        for (int i = 0; i < 9; i++) {
+            double a = ((h >>> (i * 3)) & 0xff) / 255.0 * Math.PI * 2 + i * 0.7;
+            int r = 12 + ((h >>> (i + 3)) & 31);
+            double cx = 128 + Math.cos(a) * r * 1.5;
+            double cy = 112 + Math.sin(a) * r * 0.55;
+            bits.append(String.format(
+                    "<ellipse cx='%.1f' cy='%.1f' rx='%d' ry='%d' transform='rotate(%d %.1f %.1f)' fill='%s' stroke='%s' stroke-width='2.5'/>",
+                    cx, cy, 11 + (i * 7 + h) % 9, 8 + (i * 5 + h) % 6, ((h >>> i) % 60) - 30, cx, cy,
+                    i % 3 != 0 ? c[2] : c[0], c[1]));
         }
         String svg = """
                 <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 200' width='256' height='200'>
-                  <defs><radialGradient id='g' cx='50%%' cy='45%%' r='60%%'>
-                    <stop offset='0' stop-color='#fff8ec'/><stop offset='1' stop-color='#d9cbb4'/></radialGradient></defs>
-                  <ellipse cx='128' cy='132' rx='112' ry='50' fill='#00000033'/>
-                  <ellipse cx='128' cy='122' rx='108' ry='50' fill='url(#g)' stroke='#a8957a' stroke-width='3'/>
-                  <ellipse cx='128' cy='120' rx='80' ry='34' fill='hsl(%.0f,45%%,88%%)'/>
-                  <ellipse cx='128' cy='116' rx='60' ry='28' fill='hsl(%.0f,65%%,42%%)'/>
-                  %s
-                  <path d='M100 60 q8 -18 0 -34 M128 56 q8 -18 0 -36 M156 60 q8 -18 0 -34' stroke='#ffffffaa' stroke-width='4' fill='none' stroke-linecap='round'/>
+                  <defs><radialGradient id='pl' cx='50%%' cy='40%%' r='65%%'>
+                    <stop offset='0' stop-color='#fffaf0'/><stop offset='1' stop-color='#e2d5bf'/></radialGradient>
+                  <linearGradient id='food' x1='0' y1='0' x2='0' y2='1'>
+                    <stop offset='0' stop-color='%1$s'/><stop offset='1' stop-color='%2$s'/></linearGradient></defs>
+                  <ellipse cx='128' cy='150' rx='112' ry='40' fill='#000' fill-opacity='.19'/>
+                  <ellipse cx='128' cy='138' rx='110' ry='44' fill='url(#pl)' stroke='#b9a686' stroke-width='3'/>
+                  <ellipse cx='128' cy='136' rx='84' ry='31' fill='#f6ecd9' stroke='#e0d2b8' stroke-width='2'/>
+                  <path d='M58 132 q4 -46 70 -48 q66 2 70 48 q-8 26 -70 26 q-62 0 -70 -26 z' fill='url(#food)' stroke='%2$s' stroke-width='3'/>
+                  %3$s
+                  <path d='M82 100 q46 -22 92 0' stroke='#ffffff66' stroke-width='5' fill='none' stroke-linecap='round'/>
+                  <path d='M92 52 q10 -16 0 -32 M128 46 q10 -16 0 -34 M164 52 q10 -16 0 -32' stroke='#ffffffb0' stroke-width='5' fill='none' stroke-linecap='round'/>
                 </svg>
-                """.formatted(hue2, hue, bits3);
+                """.formatted(c[0], c[1], bits);
         return ResponseEntity.ok()
                 .contentType(MediaType.valueOf("image/svg+xml"))
                 .cacheControl(CacheControl.maxAge(30, TimeUnit.DAYS).cachePublic())

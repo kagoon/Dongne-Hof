@@ -4,7 +4,10 @@ import org.springframework.stereotype.Component;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import io.donghof.core.DishCache;
+
 import java.util.List;
+import java.util.Map;
 
 /**
  * 외부 API 없이 동작하는 자리표시 생성기.
@@ -20,11 +23,24 @@ public class PlaceholderDishGenerator implements DishGenerator {
             "%s에 시원한 한 잔이면 딱이에요.",
             "%s, 밤이 깊을수록 더 맛있는 안주예요.");
 
+    /** 메뉴판 안주는 그려 둔 그림을 쓴다(static/assets/dishes). 흔한 다른 이름도 같은 그림으로. */
+    private static final Map<String, String> MENU_ART = Map.ofEntries(
+            Map.entry("계란말이", "gyeranmari"), Map.entry("달걀말이", "gyeranmari"),
+            Map.entry("치킨", "chicken"), Map.entry("후라이드치킨", "chicken"), Map.entry("프라이드치킨", "chicken"), Map.entry("통닭", "chicken"),
+            Map.entry("감자튀김", "fries"), Map.entry("감튀", "fries"),
+            Map.entry("오뎅탕", "odeng"), Map.entry("어묵탕", "odeng"), Map.entry("오뎅", "odeng"), Map.entry("어묵", "odeng"),
+            Map.entry("골뱅이무침", "golbaengi"), Map.entry("골뱅이", "golbaengi"), Map.entry("골뱅이소면", "golbaengi"),
+            Map.entry("노가리", "nogari"));
+
     @Override
     public Result generate(String key, String displayName) {
         int h = Math.abs(key.hashCode());
         String desc = String.format(TEMPLATES.get(h % TEMPLATES.size()), displayName);
-        String url = "/api/dishes/image?name=" + URLEncoder.encode(displayName, StandardCharsets.UTF_8);
+        String art = MENU_ART.get(DishCache.normalizeKey(displayName));
+        if (art != null) {
+            return new Result("/assets/dishes/" + art + ".svg", desc, "menu-art");
+        }
+        String url = "/api/dishes/image?v=2&name=" + URLEncoder.encode(displayName, StandardCharsets.UTF_8);
         return new Result(url, desc, "placeholder");
     }
 }
