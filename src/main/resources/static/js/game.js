@@ -293,7 +293,7 @@ export class Game {
     this.hooks.onContext?.(target, clientX, clientY);
   }
 
-  /** 바닥의 한 지점으로 걷기(경계는 서버가 다시 확인). 테이블은 돌아가고, 테이블을 누르면 빈 자리에 앉는다. */
+  /** 바닥의 한 지점으로 걷기(경계는 서버가 다시 확인). 테이블은 돌아가고, 테이블을 누르면 둘레의 빈 자리에 선다. */
   walk(wx, wy) {
     const me = this.entities.get(this.selfId);
     if (!me) return;
@@ -302,7 +302,7 @@ export class Game {
     const floorMinY = me.role === 'MASTER' && this.space.type === 'HALL' ? 232 : minY;
     let tx = Math.max(minX, Math.min(maxX, wx));
     let ty = Math.max(floorMinY, Math.min(maxY, wy));
-    const table = this.scene.tableAt(tx, ty);
+    const table = this.scene.tableHit(wx, wy) ?? this.scene.tableAt(tx, ty);
     if (table) ({ x: tx, y: ty } = this.#freeSeat(table, me, tx, ty));
     this.#go(me, { x: tx, y: ty });
     this.#ripple(tx, ty);
@@ -422,7 +422,7 @@ export class Game {
         this.#walkTo(me, next.x, next.y);
       } else if (!me.seatChecked) {          // 자리에 도착하면 테이블 쪽을 본다
         me.seatChecked = true;
-        const t = this.scene.tableAt(me.x, me.y, 34);
+        const t = this.scene.tableAt(me.x, me.y, 30);
         if (t && Math.abs(t.x - me.x) > 8) me.flip = t.x < me.x;
       }
     } else if (me) {
