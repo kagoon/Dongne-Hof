@@ -80,15 +80,17 @@ input, select { font: inherit; }
 }
 
 /* ---------- 게임 ---------- */
+/* --hud-left / --hud-width: 장면이 화면에서 차지하는 가로 범위(game.js 가 넣어 준다) */
+#game { --hud-left: 0px; --hud-width: 100%; }
 #stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
-.hud-top { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px;
+.hud-top { position: absolute; top: max(10px, env(safe-area-inset-top)); left: calc(var(--hud-left) + 10px); width: calc(var(--hud-width) - 20px);
   display: flex; gap: 6px; flex-wrap: wrap; align-items: center; pointer-events: none; }
 .hud-actions { margin-left: auto; display: flex; gap: 6px; }
 .pill { pointer-events: auto; padding: 7px 12px; border-radius: 999px; background: rgba(20,10,24,.72);
   border: 1px solid rgba(255,179,92,.3); font-size: 13px; color: var(--paper); backdrop-filter: blur(6px); }
 .pill.btn:hover { background: rgba(255,179,92,.25); }
 
-.chat-log { position: absolute; left: 10px; bottom: 86px; width: min(360px, calc(100% - 20px)); margin: 0; padding: 0;
+.chat-log { position: absolute; left: calc(var(--hud-left) + 10px); bottom: 86px; width: min(360px, calc(var(--hud-width) - 20px)); margin: 0; padding: 0;
   list-style: none; display: flex; flex-direction: column; gap: 3px; pointer-events: none; font-size: 13px; }
 .chat-log li { background: rgba(20,10,24,.6); padding: 4px 9px; border-radius: 8px; width: fit-content; max-width: 100%;
   animation: fadein .2s ease-out; word-break: break-all; }
@@ -97,7 +99,7 @@ input, select { font: inherit; }
 .chat-log li.system { opacity: .75; font-style: italic; }
 @keyframes fadein { from { opacity: 0; transform: translateY(6px); } }
 
-.hud-bottom { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; align-items: center;
+.hud-bottom { position: absolute; left: var(--hud-left); width: var(--hud-width); bottom: 0; display: flex; gap: 8px; align-items: center;
   padding: 10px 10px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(0deg, rgba(10,5,14,.85), transparent); }
 .hud-bottom input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18);
   background: rgba(0,0,0,.45); color: var(--paper); font-size: 16px; }
@@ -107,14 +109,14 @@ input, select { font: inherit; }
 .round.send { width: 44px; height: 44px; font-size: 18px; background: var(--lamp); color: var(--ink); border: 0; }
 #cheersBtn:active { transform: scale(.92) rotate(-8deg); }
 
-.toast { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); width: min(340px, calc(100% - 24px));
+.toast { position: absolute; top: 60px; left: calc(var(--hud-left) + var(--hud-width) / 2); transform: translateX(-50%); width: min(340px, calc(100% - 24px));
   background: rgba(246,236,216,.97); color: var(--ink); border-radius: 16px; padding: 12px; display: flex; gap: 12px;
   align-items: center; box-shadow: 0 12px 40px rgba(0,0,0,.45); animation: fadein .25s; }
 .toast img { width: 84px; height: 66px; object-fit: contain; flex: none; }
 .toast b { display: block; }
 .toast p { margin: 2px 0 0; font-size: 13px; }
 
-.order-inbox { position: absolute; right: 10px; top: 60px; width: min(280px, 70vw); max-height: 50vh; overflow: auto;
+.order-inbox { position: absolute; right: calc(100% - var(--hud-left) - var(--hud-width) + 10px); top: 60px; width: min(280px, 70vw); max-height: 50vh; overflow: auto;
   background: rgba(246,236,216,.95); color: var(--ink); border-radius: 14px; padding: 10px 12px; }
 .order-inbox h3 { margin: 0 0 6px; font-size: 15px; }
 .order-inbox ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -161,7 +163,7 @@ input, select { font: inherit; }
 .ctx-menu .row button { flex: 1; text-align: center; padding: 8px 0; font-size: 19px; }
 .ctx-menu .row button[aria-pressed="true"] { background: rgba(255,179,92,.3); }
 
-.banner { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); padding: 7px 16px; border-radius: 999px;
+.banner { position: absolute; top: 56px; left: calc(var(--hud-left) + var(--hud-width) / 2); transform: translateX(-50%); padding: 7px 16px; border-radius: 999px;
   background: rgba(20,10,24,.85); border: 1px solid rgba(255,179,92,.4); font-size: 13px; pointer-events: none; }
 
 /* ---------- 캐릭터 고르기 ---------- */
@@ -174,3 +176,8 @@ input, select { font: inherit; }
 .char-grid button:hover { background: rgba(255,179,92,.18); }
 .char-grid button[aria-pressed="true"] { border-color: var(--lamp); background: rgba(255,179,92,.28); }
 .char-grid canvas { max-width: 100%; height: auto; image-rendering: auto; }
+
+/* 세로로 짧은 화면(가로로 넓은 모니터, 가로 모드 폰): 채팅 기록을 줄여 장면을 덜 가린다 */
+@media (max-height: 700px) {
+  .chat-log li:nth-last-child(n+4) { display: none; }
+}

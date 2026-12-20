@@ -145,6 +145,9 @@ let isMaster = false;
 let selfId = null;
 let selfProp = 'none';
 let selfSprite = null;
+let tipShown = false;
+const TOUCH = window.matchMedia('(pointer: coarse)').matches;
+if (TOUCH) $('#chatInput').placeholder = '말 걸기…';
 
 // 새로고침해도 자리를 지키기 위한 세션 메모(이 탭에서만 유효). Cloudflare 판(transport 'ws')만 복귀를 지원한다.
 const SESSION_KEY = 'donghof.session';
@@ -239,6 +242,8 @@ function startGame(res, invite = null, resumed = false) {
     },
     onDish: (d) => showDish(d),
     onRoster: (count) => renderSpaceName(count),
+    onLayout: (box) => layoutHud(box),
+    onPresence: (kind, id, nickname) => presence(kind, id, nickname),
     onOther: (ev) => onOtherEvent(ev),
   });
   game.resize();
@@ -288,7 +293,13 @@ function onSnapshot(d) {
   $('#roomsBtn').hidden = inRoom;
   $('#orderInbox').hidden = !isMaster;
   $('#roomModal').open && $('#roomModal').close();
+  for (const t of leaving$.values()) clearTimeout(t);   // 공간을 옮기면 이전 공간의 알림은 버린다
+  leaving$.clear();
   logChat('', inRoom ? `「${d.space.name}」에 들어왔어요.` : '홀에 들어왔어요. 바닥을 눌러 걸어 보세요!', 'system');
+  if (!tipShown) {
+    tipShown = true;
+    logChat('', TOUCH ? '사람이나 테이블을 길게 누르면 할 수 있는 일이 나와요.' : '사람이나 테이블을 우클릭하면 할 수 있는 일이 나와요.', 'system');
+  }
 }
 
 function renderSpaceName(count) {
@@ -413,6 +424,27 @@ $('#createRoomForm').addEventListener('submit', (e) => {
   $('#roomName').value = '';
   $('#roomPw').value = '';
 });
+
+// ---------------- 조작 버튼·채팅을 장면 폭에 맞추기
+function layoutHud({ left, width, viewport }) {
+  const el = $('#game');
+  // 장면이 화면을 거의 다 채우거나 너무 좁으면 화면 전체를 쓴다
+  const full = width < 480 || viewport - width < 40;
+  el.style.setProperty('--hud-left', full ? '0px' : `${left}px`);
+  el.style.setProperty('--hud-width', full ? '100%' : `${width}px`);
+}
+
+// ---------------- 들어옴/나감 알림(새로고침처럼 바로 돌아오는 경우는 알리지 않는다)
+const leaving$ = new Map();
+function presence(kind, id, nickname) {
+  if (!nickname) return;
+  if (kind === 'leave') {
+    leaving$.set(id, setTimeout(() => { leaving$.delete(id); logChat('', `${nickname}님이 나갔어요.`, 'system'); }, 4000));
+    return;
+  }
+  if (leaving$.has(id)) { clearTimeout(leaving$.get(id)); leaving$.delete(id); return; }
+  logChat('', `${nickname}님이 들어왔어요.`, 'system');
+}
 
 // ---------------- 나가는 문
 function askExit() {

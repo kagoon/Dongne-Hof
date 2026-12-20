@@ -10,7 +10,8 @@ const CHEERS_MS = 1600;
 const DISH_MS = 40_000;          // 서빙된 안주를 다 먹는 데 걸리는 시간
 const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
 const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
-const COUNTER_LINE_Y = 278;      // 이보다 위(y 작음)는 카운터 앞판 뒤에 그린다
+const COUNTER_LINE_Y = 278;
+const BOTTOM_BAR = 66;           // 화면 아래 채팅 바 높이(px). 장면이 그 밑에 깔리지 않게 비워 둔다      // 이보다 위(y 작음)는 카운터 앞판 뒤에 그린다
 
 export class Game {
   constructor(canvas, renderer, hooks) {
@@ -27,6 +28,7 @@ export class Game {
     this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', x: 600, y: 240 });
     this.dishImages = new Map();
     this.cam = { x: 0, y: 0, scale: 1 };
+    this.textScale = 1;
     this.dpr = 1;
     this.time = 0;
     this.last = performance.now();
@@ -56,9 +58,11 @@ export class Game {
       case 'snapshot': return this.#snapshot(d);
       case 'player.join':
         this.entities.set(d.id, this.#makeEntity(d));
+        this.hooks.onPresence?.('join', d.id, d.nickname);
         this.hooks.onRoster?.(this.#guestCount());
         return;
       case 'player.leave':
+        this.hooks.onPresence?.('leave', d.id, this.entities.get(d.id)?.nickname);
         this.entities.delete(d.id);
         this.hooks.onRoster?.(this.#guestCount());
         return;
@@ -233,7 +237,7 @@ export class Game {
     const rect = this.canvas.getBoundingClientRect();
     return {
       x: (clientX - rect.left - rect.width / 2) / this.cam.scale + this.cam.x,
-      y: (clientY - rect.top - rect.height / 2) / this.cam.scale + this.cam.y,
+      y: (clientY - rect.top - (rect.height - BOTTOM_BAR) / 2) / this.cam.scale + this.cam.y,
     };
   }
 
@@ -381,9 +385,15 @@ export class Game {
     if (dpr !== this.dpr && this.scene) this.scene.build(dpr);
     this.dpr = dpr;
     if (this.space) {
-      const fit = Math.min(w / this.space.width, h / this.space.height);
-      // 세로 모바일: 최소 560 월드 폭을 보이도록 확대하고 카메라가 따라다님
-      this.cam.scale = Math.max(fit, w < h ? w / 560 : fit);
+      const vh = Math.max(240, h - BOTTOM_BAR);
+      const fit = Math.min(w / this.space.width, vh / this.space.height);
+      // 세로 화면(폰): 전체를 다 보여 주면 캐릭터가 너무 작아진다 → 가로 400 정도만 보이게 키우고 카메라가 따라다닌다
+      this.cam.scale = w < h ? Math.max(fit, Math.min(vh / this.space.height, w / 400)) : fit;
+      // 화면이 작아 축소된 경우에도 이름표·말풍선 글자는 읽을 수 있는 크기를 유지한다
+      this.textScale = Math.min(1.8, Math.max(1, 1 / this.cam.scale));
+      // 조작 버튼·채팅을 장면 폭에 맞춘다(가로로 아주 넓은 모니터에서 양 끝으로 흩어지지 않게)
+      const width = Math.min(w, this.space.width * this.cam.scale);
+      this.hooks.onLayout?.({ left: (w - width) / 2, width, viewport: w });
     }
   }
 
@@ -436,7 +446,7 @@ export class Game {
     // 카메라 추적(월드 경계로 클램프)
     if (me && this.space) {
       const vw = this.canvas.clientWidth / this.cam.scale;
-      const vh = this.canvas.clientHeight / this.cam.scale;
+      const vh = (this.canvas.clientHeight - BOTTOM_BAR) / this.cam.scale;
       const clampC = (v, size, view) => (view >= size ? size / 2 : Math.max(view / 2, Math.min(size - view / 2, v)));
       const cx = clampC(me.x, this.space.width, vw);
       const cy = clampC(me.y - 40, this.space.height, vh);
@@ -460,7 +470,7 @@ export class Game {
     const s = this.cam.scale * this.dpr;
     ctx.setTransform(s, 0, 0, s,
       canvas.width / 2 - this.cam.x * s,
-      canvas.height / 2 - this.cam.y * s);
+      (canvas.height - BOTTOM_BAR * this.dpr) / 2 - this.cam.y * s);
 
     this.scene.drawBackground(ctx);
     const now = performance.now();
@@ -570,7 +580,7 @@ export class Game {
       ctx.beginPath(); ctx.ellipse(x, y, w * 0.4, h * 0.2, 0, 0, Math.PI * 2); ctx.fill();
     }
     if (age < DISH_ARRIVE_MS + 5000) {                   // 처음 몇 초는 메뉴 이름
-      ctx.font = '600 10px "Noto Sans KR", sans-serif';
+      ctx.font = `600 ${10 * this.textScale}px "Noto Sans KR", sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fff3c4';
       ctx.fillText(d.name, x, y - h / 2 - 4);
@@ -581,14 +591,15 @@ export class Game {
     const { ctx } = this;
     const isMe = e.id === this.selfId;
     const tag = e.role === 'MASTER' ? '🍶 ' : e.role === 'NPC' ? '🧑‍🍳 ' : '';
-    ctx.font = '600 11px "Noto Sans KR", sans-serif';
+    const ts = this.textScale;
+    ctx.font = `600 ${11 * ts}px "Noto Sans KR", sans-serif`;
     ctx.textAlign = 'center';
     const label = tag + e.nickname;
-    const w = ctx.measureText(label).width + 10;
+    const w = ctx.measureText(label).width + 10 * ts;
     ctx.fillStyle = isMe ? 'rgba(255,190,90,0.92)' : e.role === 'NPC' ? 'rgba(150,200,170,0.92)' : 'rgba(20,12,20,0.7)';
-    ctx.beginPath(); ctx.roundRect(e.x - w / 2, e.y + 6, w, 16, 8); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(e.x - w / 2, e.y + 6, w, 16 * ts, 8 * ts); ctx.fill();
     ctx.fillStyle = isMe || e.role === 'NPC' ? '#2a1408' : '#fff4e2';
-    ctx.fillText(label, e.x, e.y + 18);
+    ctx.fillText(label, e.x, e.y + 6 + 12 * ts);
 
     this.#drawDish(e, now);
     const lift = e.dish ? 54 : 0;        // 안주가 머리 위에 있으면 말풍선·감정 표현은 그 위로
@@ -604,33 +615,33 @@ export class Game {
       e.emote = null;
     }
     if (e.bubble && e.bubble.until > now) {
-      drawBubble(ctx, e.bubble.text, e.x, e.y - this.renderer.height(e.avatar) - 6 - lift);
+      drawBubble(ctx, e.bubble.text, e.x, e.y - this.renderer.height(e.avatar) - 6 - lift, ts);
     } else if (e.bubble) {
       e.bubble = null;
     }
   }
 }
 
-function drawBubble(ctx, text, x, y) {
-  ctx.font = '12px "Noto Sans KR", sans-serif';
-  const maxW = 170;
+function drawBubble(ctx, text, x, y, ts = 1) {
+  ctx.font = `${12 * ts}px "Noto Sans KR", sans-serif`;
+  const maxW = 170 * ts;
   const lines = wrap(ctx, text, maxW).slice(0, 4);
-  const lh = 16;
-  const w = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width))) + 16;
-  const h = lines.length * lh + 10;
+  const lh = 16 * ts;
+  const w = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width))) + 16 * ts;
+  const h = lines.length * lh + 10 * ts;
   const bx = x - w / 2;
   const by = y - h;
   ctx.fillStyle = 'rgba(255,250,240,0.96)';
   ctx.strokeStyle = 'rgba(60,30,20,0.6)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.roundRect(bx, by, w, h, 9);
+  ctx.roundRect(bx, by, w, h, 9 * ts);
   ctx.moveTo(x - 5, by + h); ctx.lineTo(x, by + h + 7); ctx.lineTo(x + 5, by + h);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#2a1a12';
   ctx.textAlign = 'center';
-  lines.forEach((l, i) => ctx.fillText(l, x, by + 17 + i * lh));
+  lines.forEach((l, i) => ctx.fillText(l, x, by + 5 * ts + 12 * ts + i * lh));
 }
 
 function wrap(ctx, text, maxW) {
