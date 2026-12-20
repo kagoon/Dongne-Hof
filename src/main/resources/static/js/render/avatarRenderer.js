@@ -43,9 +43,15 @@ export function frameIndex(pose) {
 }
 
 export class AvatarRenderer {
-  /** @param {Array} sources 우선순위 순서(앞이 우선). 마지막은 반드시 PlaceholderSource. */
-  constructor(sources) {
+  /**
+   * @param {Array} sources 레이어 단위 PartSource. 우선순위 순서(앞이 우선), 마지막은 PlaceholderSource.
+   * @param {object} [composer] 프레임을 통째로 합성하는 PixelComposer. 스프라이트 시트가 없을 때의 기본 그림.
+   *
+   * 고르는 순서: PNG 시트(manifest 등록됨) → 도트 합성기 → 벡터 플레이스홀더
+   */
+  constructor(sources, composer = null) {
     this.sources = sources;
+    this.composer = composer;
   }
 
   /**
@@ -61,6 +67,13 @@ export class AvatarRenderer {
     ctx.translate(x, y);
     ctx.scale(scale, scale);
     drawShadow(ctx, pose);
+    const sheetReady = this.sources.length > 1 && this.sources[0].ready();
+    if (this.composer && !sheetReady) {
+      const frame = pose.anim === 'cheers' ? 'c' : pose.anim === 'walk' ? 1 + (Math.floor(pose.t * 8) % 4) : 0;
+      this.composer.draw(ctx, avatar, DIRECTIONS.includes(pose.dir) ? pose.dir : 'down', frame);
+      ctx.restore();
+      return;
+    }
     const bob = pose.anim === 'idle' ? Math.sin(pose.t * 3) * 0.8 : 0;
     ctx.translate(0, bob);
     for (const ref of LAYERS[pose.dir] || LAYERS.down) {
@@ -78,7 +91,7 @@ function drawShadow(ctx, pose) {
   const squash = pose.anim === 'walk' ? 1 + Math.sin(pose.t * 16) * 0.06 : 1;
   ctx.fillStyle = 'rgba(0,0,0,0.28)';
   ctx.beginPath();
-  ctx.ellipse(0, 0, 15 * squash, 4.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, 13 * squash, 4, 0, 0, Math.PI * 2);
   ctx.fill();
 }
 

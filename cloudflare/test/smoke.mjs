@@ -174,6 +174,8 @@ await test('마스터: 인증, 주문서, 서빙, 퇴근 유예', async () => {
   assert.ok(m.token, JSON.stringify(m));
   const master = await join(m.token, 'hall');
   assert.equal(master.snap.self.role, 'MASTER');
+  assert.deepEqual([master.snap.self.avatar.hair, master.snap.self.avatar.outfit], ['master_bandana', 'master'], '마스터 전용 차림');
+  assert.equal((await post('/api/enter', { nickname: '사칭', avatar: { ...AVATAR, outfit: 'master' } })).code, 'INVALID_AVATAR');
   assert.equal(master.snap.counter.mode, 'MASTER');
   assert.equal((await post('/api/master/login', { secret: MASTER_SECRET, nickname: '둘째', avatar: AVATAR })).code, 'MASTER_ALREADY_ONLINE');
   assert.equal((await join(m.token, room.roomId, { invite: room.inviteCode })).error, 'MASTER_HALL_ONLY');

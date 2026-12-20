@@ -1,8 +1,9 @@
 // 앱 진입점: 입장 화면 → REST 입장 → STOMP 연결 → 게임 HUD.
-import { PARTS, PALETTES, MENU, randomAvatar, randomNickname } from './catalog.js';
+import { PARTS, PALETTES, MENU, masterLook, randomAvatar, randomNickname } from './catalog.js';
 import { AvatarRenderer } from './render/avatarRenderer.js';
 import { PlaceholderSource } from './render/placeholderSource.js';
 import { SpriteSheetSource } from './render/spriteSheetSource.js';
+import { PixelComposer } from './render/pixelComposer.js';
 import { Game } from './game.js';
 import { api, createNet } from './net.js';
 import { unlockAudio } from './sound.js';
@@ -12,9 +13,9 @@ const params = new URLSearchParams(location.search);
 const inviteCode = params.get('invite');
 const masterMode = params.has('master');
 
-// 렌더러: 스프라이트 시트(있으면) → 플레이스홀더 순
+// 렌더러: 스프라이트 시트(있으면) → 도트 합성기 → 벡터 플레이스홀더 순
 const sprites = new SpriteSheetSource();
-const renderer = new AvatarRenderer([sprites, new PlaceholderSource()]);
+const renderer = new AvatarRenderer([sprites, new PlaceholderSource()], new PixelComposer());
 sprites.load();
 
 // ================================================================ 입장 화면
@@ -74,7 +75,9 @@ function previewLoop(now) {
   const dirs = ['down', 'right', 'up', 'left'];
   const dir = dirs[Math.floor(pvT / 2.2) % 4];
   const cheer = Math.floor(pvT / 2.2) % 4 === 0 && (pvT % 2.2) > 1.4;
-  renderer.draw(pctx, avatar, 100, 200, { dir, anim: cheer ? 'cheers' : 'idle', t: pvT }, 2);
+  const walking = !cheer && (pvT % 2.2) > 0.9;
+  renderer.draw(pctx, masterMode ? masterLook(avatar) : avatar, 100, 196,
+    { dir, anim: cheer ? 'cheers' : walking ? 'walk' : 'idle', t: pvT }, 2);
   requestAnimationFrame(previewLoop);
 }
 
@@ -102,6 +105,10 @@ function showInvite(text) {
 }
 if (masterMode) {
   $('#masterField').hidden = false;
+  // 마스터는 전용 차림(두건 + 작업복)이라 헤어·옷은 고르지 않는다
+  for (const sel of ['[data-slot="hair"]', '[data-slot="outfit"]', '[data-color="outfitColor"]']) {
+    document.querySelector(sel).closest('.part-row').hidden = true;
+  }
   $('#enterBtn').textContent = '🍶 마스터로 출근';
 }
 

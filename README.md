@@ -57,7 +57,8 @@ static/
 ├─ js/catalog.js                  파츠 ID·라벨·팔레트 (서버 AvatarCatalog 와 1:1)
 ├─ js/render/avatarRenderer.js    슬롯×레이어 순서만 아는 렌더러
 ├─ js/render/spriteSheetSource.js PNG 시트 PartSource (manifest 기반)
-├─ js/render/placeholderSource.js 캔버스 도형 PartSource (현재)
+├─ js/render/pixelComposer.js     도트(픽셀 아트) 합성기 — 현재 기본 그림. 4방향·걷기·건배 프레임을 합성해 캐시
+├─ js/render/placeholderSource.js 벡터 도형 PartSource (예비. /dev/gallery.html?vector 로 확인)
 ├─ js/render/scenes.js            홀/별실 배경(오프스크린 캐시)
 ├─ js/game.js  js/net.js  js/main.js  js/sound.js
 └─ assets/sprites/                시트 넣는 곳 (README 참고)

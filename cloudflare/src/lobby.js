@@ -42,8 +42,11 @@ export class Lobby extends DurableObject {
         if (role !== 'MASTER') throw new VenueError('INVALID_NICKNAME');
         nickname = '마스터';
       }
+      let look = validateAvatar(avatar);
+      // 마스터 전용 차림(두건 + 작업복). 손님은 화이트리스트에 없어서 고를 수 없다.
+      if (role === 'MASTER') look = { ...look, hair: 'master_bandana', outfit: 'master' };
       const claims = {
-        id: randomId('p-'), n: nickname, a: validateAvatar(avatar), r: role,
+        id: randomId('p-'), n: nickname, a: look, r: role,
         exp: Date.now() + RULES.tokenTtlMs,
       };
       return { playerId: claims.id, token: await signToken(await this.signingKey(), claims) };

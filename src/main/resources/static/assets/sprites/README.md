@@ -1,6 +1,6 @@
 # 스프라이트 시트 교체 가이드
 
-`manifest.json` 이 **없으면** 모든 파츠가 캔버스 플레이스홀더로 그려집니다.
+`manifest.json` 이 **없으면** 코드로 합성한 도트 캐릭터(`js/render/pixelComposer.js`)가 그려집니다.
 `manifest.example.json` 을 `manifest.json` 으로 복사하고 PNG 를 넣으면, **등록한 파츠만** PNG 로 바뀝니다.
 코드는 고칠 필요가 없습니다.
 

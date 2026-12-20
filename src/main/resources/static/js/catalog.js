@@ -18,6 +18,7 @@ export const PARTS = {
     { id: 'long_straight', label: '긴 생머리' },
     { id: 'wave', label: '웨이브' },
     { id: 'beanie_cap', label: '비니/볼캡' },
+    { id: 'master_bandana', label: '마스터 두건', npcOnly: true },
   ],
   outfit: [
     { id: 'sweatshirt', label: '맨투맨' },
@@ -29,6 +30,7 @@ export const PARTS = {
     { id: 'dress', label: '원피스' },
     { id: 'suit', label: '직장인 정장' },
     { id: 'apron', label: '앞치마', npcOnly: true },
+    { id: 'master', label: '마스터 작업복', npcOnly: true },
   ],
   prop: [
     { id: 'beer', label: '생맥주 500cc' },
@@ -59,12 +61,15 @@ export const ALBA_AVATAR = {
   outfit: 'apron', outfitColor: '#f2ece1', prop: 'none',
 };
 
+/** 마스터 전용 차림: 두건 + 작업복은 고정, 체형·머리색·소품만 고른 대로 */
+export const masterLook = (avatar) => ({ ...avatar, hair: 'master_bandana', outfit: 'master' });
+
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 export function randomAvatar() {
   return {
     body: pick(PARTS.body).id,
-    hair: pick(PARTS.hair).id,
+    hair: pick(PARTS.hair.filter((p) => !p.npcOnly)).id,
     hairColor: pick(PALETTES.hairColor),
     outfit: pick(PARTS.outfit.filter((p) => !p.npcOnly)).id,
     outfitColor: pick(PALETTES.outfitColor),

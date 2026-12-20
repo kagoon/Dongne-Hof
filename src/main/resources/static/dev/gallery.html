@@ -19,26 +19,30 @@
   <h2>별실 씬</h2>
   <canvas id="room"></canvas>
   <script type="module">
-    import { PARTS, PALETTES, ALBA_AVATAR } from '/js/catalog.js';
+    import { PARTS, PALETTES, ALBA_AVATAR, masterLook } from '/js/catalog.js';
+    import { PixelComposer } from '/js/render/pixelComposer.js';
     import { AvatarRenderer, DIRECTIONS } from '/js/render/avatarRenderer.js';
     import { PlaceholderSource } from '/js/render/placeholderSource.js';
     import { SpriteSheetSource } from '/js/render/spriteSheetSource.js';
     import { Scene } from '/js/render/scenes.js';
 
     const sprites = await new SpriteSheetSource().load();
-    const r = new AvatarRenderer([sprites, new PlaceholderSource()]);
+    const vector = new URLSearchParams(location.search).has('vector');
+    const r = new AvatarRenderer([sprites, new PlaceholderSource()], vector ? null : new PixelComposer());
     const base = { body: 'female', hair: 'ponytail', hairColor: '#6b4426', outfit: 'hoodie', outfitColor: '#c0392b', prop: 'beer' };
 
     const rows = [];
     PARTS.body.forEach((p, i) => rows.push({ label: `체형 ${p.label}`, av: { ...base, body: p.id, hair: ['dandy','long_straight','beanie_cap'][i] } }));
-    PARTS.hair.forEach((p, i) => rows.push({ label: `헤어 ${p.label}`, av: { ...base, hair: p.id, body: i % 2 ? 'male' : 'female', hairColor: PALETTES.hairColor[i] } }));
-    PARTS.outfit.forEach((p, i) => rows.push({ label: `옷 ${p.label}`, av: { ...base, outfit: p.id, outfitColor: PALETTES.outfitColor[i % PALETTES.outfitColor.length] } }));
+    PARTS.hair.filter((p) => !p.npcOnly).forEach((p, i) => rows.push({ label: `헤어 ${p.label}`, av: { ...base, hair: p.id, body: i % 2 ? 'male' : 'female', hairColor: PALETTES.hairColor[i] } }));
+    PARTS.outfit.filter((p) => p.id !== 'master').forEach((p, i) => rows.push({ label: `옷 ${p.label}`, av: { ...base, outfit: p.id, outfitColor: PALETTES.outfitColor[i % PALETTES.outfitColor.length] } }));
     PARTS.prop.forEach((p) => rows.push({ label: `소품 ${p.label}`, av: { ...base, prop: p.id } }));
     rows.push({ label: '알바', av: ALBA_AVATAR });
+    rows.push({ label: '마스터 (남)', av: masterLook({ ...base, body: 'male', hairColor: '#3b2a20', prop: 'none' }) });
+    rows.push({ label: '마스터 (여)', av: masterLook({ ...base, body: 'female', hairColor: '#1f1a17', prop: 'plate' }) });
 
-    const poses = [...DIRECTIONS.map((d) => ({ dir: d, anim: 'idle', t: 1 })), { dir: 'right', anim: 'walk', t: 0.07 }, { dir: 'down', anim: 'cheers', t: 1 }];
-    const cols = 4;
-    const cellW = 6 * 70 + 120, cellH = 110;
+    const poses = [...DIRECTIONS.map((d) => ({ dir: d, anim: 'idle', t: 1 })), { dir: 'down', anim: 'walk', t: 0.13 }, { dir: 'right', anim: 'walk', t: 0.13 }, { dir: 'down', anim: 'cheers', t: 1 }, { dir: 'right', anim: 'cheers', t: 1 }];
+    const cols = 3;
+    const cellW = 8 * 56 + 110, cellH = 110;
     const c = document.getElementById('parts');
     c.width = cols * cellW; c.height = Math.ceil(rows.length / cols) * cellH;
     const g = c.getContext('2d');
@@ -46,7 +50,7 @@
       const ox = (i % cols) * cellW, oy = Math.floor(i / cols) * cellH;
       g.fillStyle = '#f6ecd8'; g.font = '12px sans-serif'; g.textAlign = 'left';
       g.fillText(row.label, ox + 8, oy + 56);
-      poses.forEach((pose, j) => r.draw(g, row.av, ox + 150 + j * 70, oy + 100, pose));
+      poses.forEach((pose, j) => r.draw(g, row.av, ox + 135 + j * 56, oy + 100, pose));
     });
 
     function drawScene(id, kind, w, h, people) {
@@ -64,7 +68,8 @@
       s.drawLighting(ctx, 1);
     }
     const crowd = [
-      [ALBA_AVATAR, 600, 236, { dir: 'down', anim: 'idle', t: 1 }],
+      [masterLook({ ...base, body: 'male', hairColor: '#3b2a20', prop: 'none' }), 600, 236, { dir: 'down', anim: 'idle', t: 1 }],
+      [ALBA_AVATAR, 480, 236, { dir: 'right', anim: 'idle', t: 1 }],
       [{ ...base }, 260, 480, { dir: 'right', anim: 'cheers', t: 1 }],
       [{ ...base, body: 'male', hair: 'dandy', outfit: 'suit', outfitColor: '#34495e', hairColor: '#1f1a17', prop: 'soju' }, 340, 470, { dir: 'left', anim: 'cheers', t: 1 }],
       [{ ...base, body: 'plush', hair: 'beanie_cap', hairColor: '#a8743f', outfit: 'tracksuit', outfitColor: '#2f6f8f', prop: 'highball' }, 560, 560, { dir: 'down', anim: 'idle', t: 2 }],
