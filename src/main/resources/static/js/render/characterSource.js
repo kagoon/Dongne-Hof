@@ -6,6 +6,7 @@
 //   { scale, faces:'left', guests:[id], masters:[id], staff:[id], frames:{ id:{x,y,w,h,ax,face?} } }
 //   ax = 발 중심의 x(프레임 안), faces/face = 그림이 원래 보는 방향
 //   걷기 그림이 있는 캐릭터: frames[id].walk = [프레임 4개], walkFace = 걷기 그림이 보는 방향.
+//   걷기 프레임의 s = 저해상도 그림을 서 있는 그림 크기에 맞추는 추가 배율(없으면 1).
 //   없으면 서 있는 그림을 통통 튀겨서 걷는다.
 // 캐릭터를 추가하려면 그림을 잘라 아틀라스에 넣고 json 에 등록하면 된다(서버 화이트리스트도 함께).
 
@@ -83,7 +84,8 @@ export class CharacterSource {
     ctx.save();
     ctx.translate(0, -lift);
     ctx.rotate(tilt);
-    ctx.scale(sx * s, sy * s);
+    const fs = s * (f.s ?? 1);   // 작게 그려진 걷기 그림은 프레임별 배율(s)로 키운다
+    ctx.scale(sx * fs, sy * fs);
     if (mirrored) ctx.drawImage(this.flipped, this.image.width - f.x - f.w, f.y, f.w, f.h, -(f.w - f.ax), -f.h + 3, f.w, f.h);
     else ctx.drawImage(this.image, f.x, f.y, f.w, f.h, -f.ax, -f.h + 3, f.w, f.h);
     ctx.restore();

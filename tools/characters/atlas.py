@@ -23,6 +23,8 @@ atlas=Image.new('RGBA',(W,H),(0,0,0,0))
 for i in order: atlas.paste(ims[i],(frames[i]['x'],frames[i]['y']))
 for cid,w in walk.items():
     frames[cid]['walk']=[frames.pop(f'{cid}_w{j}') for j in range(w['n'])]; frames[cid]['walkFace']=w['face']
+    if w.get('s'):
+        for f in frames[cid]['walk']: f['s']=w['s']
 for i in ('m1','m2'): frames[i]['face']='right'
 atlas.save('characters.webp',quality=92,method=6); atlas.save('characters.png')
 json.dump({'image':'characters.webp','scale':0.5,'faces':'left','guests':[i for i in ids if i.startswith('c')],'masters':['m1','m2'],'staff':['a1','a2'],'frames':frames},open('characters.json','w'),separators=(',',':'))
