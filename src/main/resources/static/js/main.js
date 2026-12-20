@@ -40,6 +40,7 @@ async function buildPicker() {
     return;
   }
   const ids = masterMode ? characters.masters : characters.guests;
+  $('#randomBtn').hidden = ids.length < 2;
   grid.replaceChildren(...ids.map((id, i) => {
     const b = document.createElement('button');
     b.type = 'button';

@@ -17,9 +17,12 @@ public final class AvatarCatalog {
             "leather_jacket", "tracksuit", "dress", "suit");
     public static final Set<String> PROPS = Set.of("beer", "soju", "highball", "plate", "none");
 
-    /** 손님이 고를 수 있는 캐릭터 그림(static/assets/characters/characters.json 과 일치) */
-    private static final Pattern GUEST_SPRITE = Pattern.compile("^c(0[1-9]|[12][0-9]|30)$");
-    public static final Set<String> MASTER_SPRITES = Set.of("m1", "m2");
+    /**
+     * 고를 수 있는 캐릭터 그림. static/assets/characters/characters.json 의 guests·masters 와 같아야 한다.
+     * 캐릭터를 추가하면(아틀라스 재생성) 여기도 함께 고친다. Cloudflare 판은 json 을 직접 읽어 자동으로 따라간다.
+     */
+    public static final Set<String> GUEST_SPRITES = Set.of("c01");
+    public static final Set<String> MASTER_SPRITES = Set.of("m1");
     private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
 
     private AvatarCatalog() {
@@ -32,7 +35,7 @@ public final class AvatarCatalog {
 
     public static Avatar validate(Avatar a) {
         if (a != null && a.sprite() != null) {
-            if (!GUEST_SPRITE.matcher(a.sprite()).matches()) {
+            if (!GUEST_SPRITES.contains(a.sprite())) {
                 throw new VenueException(ErrorCode.INVALID_AVATAR);
             }
             return Avatar.ofSprite(a.sprite());

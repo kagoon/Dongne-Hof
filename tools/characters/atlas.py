@@ -1,12 +1,14 @@
 import json, numpy as np
 from PIL import Image
 import os
-ids=json.load(open('ids.json')); ims={i:Image.open(f'cut_{i}.png') for i in ids}
-walk=json.load(open('walk.json')) if os.path.exists('walk.json') else {}
+# active.json: 게임에 실제로 넣을 캐릭터. 걷기 4컷까지 준비된 캐릭터만 올린다.
+active=json.load(open('active.json'))
+ids=active['guests']+active['masters']+active['staff']; ims={i:Image.open(f'cut_{i}.png') for i in ids}
+walk={k:v for k,v in (json.load(open('walk.json')) if os.path.exists('walk.json') else {}).items() if k in ids}
 order=list(ids)
 for cid,w in walk.items():
     for j in range(w['n']): k=f'{cid}_w{j}'; ims[k]=Image.open(f'cut_{k}.png'); order.append(k)
-W=2048; x=y=rowh=0; pad=2; frames={}
+W=1024; x=y=rowh=0; pad=2; frames={}
 for i in order:
     im=ims[i]
     if x+im.width+pad>W: x=0; y+=rowh+pad; rowh=0
@@ -25,10 +27,10 @@ for cid,w in walk.items():
     frames[cid]['walk']=[frames.pop(f'{cid}_w{j}') for j in range(w['n'])]; frames[cid]['walkFace']=w['face']
     if w.get('s'):
         for f in frames[cid]['walk']: f['s']=w['s']
-for i in ('m1','m2'): frames[i]['face']='right'
+for i in active['masters']: frames[i]['face']='right'
 atlas.save('characters.webp',quality=92,method=6); atlas.save('characters.png')
-json.dump({'image':'characters.webp','scale':0.5,'faces':'left','guests':[i for i in ids if i.startswith('c')],'masters':['m1','m2'],'staff':['a1','a2'],'frames':frames},open('characters.json','w'),separators=(',',':'))
+json.dump({'image':'characters.webp','scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'frames':frames},open('characters.json','w'),separators=(',',':'))
 # 확인용: 어두운 바닥 위에 올려 본다
 sheet=Image.new('RGBA',(W,H),(90,59,38,255)); sheet.alpha_composite(atlas); sheet.convert('RGB').save('/tmp/chars_check.png')
 import os; print(W,H, os.path.getsize('characters.webp')//1024,'KB webp', os.path.getsize('characters.png')//1024,'KB png')
-print({i:(f['w'],f['h'],f['ax']) for i,f in frames.items() if i in('c01','c11','c17','m1','a1')})
+print(list(frames))

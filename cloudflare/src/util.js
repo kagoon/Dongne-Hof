@@ -1,6 +1,8 @@
 // 공용 유틸: 오류 코드, 입력 정리, 아바타 화이트리스트, 토큰 서명, 레이트리밋.
 // Spring 쪽 core 패키지(ErrorCode, TextSanitizer, AvatarCatalog, TokenBucket)와 같은 규칙.
 
+import characters from '../../src/main/resources/static/assets/characters/characters.json';
+
 export const HALL_ID = 'hall';
 export const ROOM_ID_RE = /^r-[A-Za-z0-9_-]{8,24}$/;
 
@@ -75,12 +77,12 @@ const OUTFITS = new Set(['sweatshirt', 'hoodie', 'shirt', 'cardigan', 'leather_j
 export const PROPS = new Set(['beer', 'soju', 'highball', 'plate', 'none']);
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-/** 손님이 고를 수 있는 캐릭터 그림: c01~c30 (static/assets/characters/characters.json 과 일치) */
-const GUEST_SPRITE = /^c(0[1-9]|[12][0-9]|30)$/;
-const MASTER_SPRITES = new Set(['m1', 'm2']);
+// 고를 수 있는 캐릭터는 아틀라스 목록을 그대로 따른다 → 그림을 추가하고 아틀라스만 다시 만들면 서버도 함께 바뀐다.
+const GUEST_SPRITES = new Set(characters.guests);
+const MASTER_SPRITES = new Set(characters.masters);
 
-/** 마스터 전용 캐릭터. 고르지 않았거나 엉뚱한 값이면 m1 */
-export const masterAvatar = (a) => ({ sprite: MASTER_SPRITES.has(a?.sprite) ? a.sprite : 'm1' });
+/** 마스터 전용 캐릭터. 고르지 않았거나 엉뚱한 값이면 첫 번째 */
+export const masterAvatar = (a) => ({ sprite: MASTER_SPRITES.has(a?.sprite) ? a.sprite : characters.masters[0] });
 
 /**
  * 아바타 검증. 통과하면 정규화된 새 객체를 돌려준다.
@@ -89,7 +91,7 @@ export const masterAvatar = (a) => ({ sprite: MASTER_SPRITES.has(a?.sprite) ? a.
  */
 export function validateAvatar(a) {
   if (a && typeof a === 'object' && a.sprite !== undefined && a.sprite !== null) {
-    if (typeof a.sprite !== 'string' || !GUEST_SPRITE.test(a.sprite)) throw new VenueError('INVALID_AVATAR');
+    if (typeof a.sprite !== 'string' || !GUEST_SPRITES.has(a.sprite)) throw new VenueError('INVALID_AVATAR');
     return { sprite: a.sprite };
   }
   if (!a || typeof a !== 'object'

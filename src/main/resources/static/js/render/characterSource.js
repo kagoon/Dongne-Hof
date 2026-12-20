@@ -47,7 +47,7 @@ export class CharacterSource {
 
   /** 월드 단위 키(말풍선·이름표 위치 계산용) */
   height(id) {
-    const f = this.meta?.frames[id];
+    const f = this.meta?.frames[id] ?? this.meta?.frames[this.meta.guests[0]];
     return f ? f.h * this.meta.scale : 0;
   }
 
@@ -57,7 +57,8 @@ export class CharacterSource {
    *        flip: true = 왼쪽을 본다, false = 오른쪽을 본다, null/undefined = 그림 그대로
    */
   draw(ctx, id, pose) {
-    const base = this.meta.frames[id];
+    // 목록에서 빠진 캐릭터(배포 전에 들어온 세션 등)는 첫 손님 그림으로 대신한다
+    const base = this.meta.frames[id] ?? this.meta.frames[this.meta.guests[0]];
     if (!base) return false;
     const s = this.meta.scale;
     // 걷기 그림이 있으면 걷는 동안 그 프레임을 차례로 보여 준다
