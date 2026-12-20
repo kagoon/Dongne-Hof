@@ -10,7 +10,7 @@ from PIL import Image
 cid=sys.argv[1]; src=f'../sheets/{sys.argv[2] if len(sys.argv)>2 else cid}'   # 둘째 인자: 다른 캐릭터의 시트를 빌려 쓸 때
 spec=json.load(open(f'{src}/motions.json')); COLS=4; STAND=208
 ANCHOR={'walk':'head','stagger':'hip'}     # 나머지는 발 중심
-DUR={'primp':1.8,'sip':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
+DUR={'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
 
 def defringe(rgb,alpha,solid=250,rounds=8):
     """반투명한 가장자리 픽셀의 색을 안쪽(완전히 불투명한 곳)의 색으로 바꾼다.
@@ -112,7 +112,8 @@ ver=hashlib.sha1(open(f'motions_{cid}.webp','rb').read()).hexdigest()[:10]; os.r
 # 그림 이름에 내용 해시(배포 중에 좌표와 그림이 섞이지 않게), 게임은 크기(w,h)도 확인한다
 json.dump({'image':f'{cid}.{ver}.webp','w':atlas.size[0],'h':atlas.size[1],'scale':0.5,'face':spec['face'],'motions':meta},open(f'motions_{cid}.json','w'),separators=(',',':'))
 # 기존 아틀라스용: 서 있는 그림 + 걷기
-Image.fromarray(motions['breathe'][0][0],'RGBA').save(f'cut_{cid}.png')
+stand=motions.get('breathe') or motions.get('blink')      # 숨쉬기 그림이 없으면 눈 깜빡임의 첫 컷(똑바로 선 그림)
+Image.fromarray(stand[0][0],'RGBA').save(f'cut_{cid}.png')
 walk=json.load(open('walk.json'))
 if 'walk' in motions:
     for j,(r,_) in enumerate(motions['walk']): Image.fromarray(r,'RGBA').save(f'cut_{cid}_w{j}.png')

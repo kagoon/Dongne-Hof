@@ -50,6 +50,7 @@ export const DRINK_MENU = [
   { name: '생맥주', emoji: '🍺' },
   { name: '소주', emoji: '🍶' },
   { name: '하이볼', emoji: '🥃' },
+  { name: '와인', emoji: '🍷' },
 ];
 
 export const MENU = [

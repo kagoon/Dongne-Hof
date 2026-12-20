@@ -11,7 +11,8 @@ const DISH_MS = 40_000;          // 서빙된 안주를 다 먹는 데 걸리는
 const DISH_KEEP_MS = 6 * 60_000; // 주인이 자리를 떠나 있어도 이 시간이 지나면 치운다
 const DISH_REACH = 120;          // 이 거리 안에 있어야 먹는다
 const TABLE_TOP = 38;            // 상판 높이(scenes.js 의 TABLE_H 와 같다)
-const DRINKS = new Set(['생맥주', '맥주', '소주', '하이볼']);
+const DRINKS = new Set(['생맥주', '맥주', '소주', '하이볼', '와인']);
+const DRINK_MOTION = { 생맥주: 'drink', 맥주: 'drink', 와인: 'wine' };   // 나머지 술은 'sip'(작은 잔으로 한 모금)
 const TIPSY_AFTER = 3;           // 이만큼 마시면 한동안 비틀거리며 걷는다
 const TIPSY_MS = 120_000;
 const DOZE_AFTER_MS = 180_000;   // 이만큼 가만히 있으면 존다
@@ -279,7 +280,8 @@ export class Game {
   /** 안주는 손님과 가장 가까운 테이블 위, 손님 쪽 가장자리에 놓인다(따라다니지 않는다) */
   #putDish(e, img, name, from) {
     const now = performance.now();
-    this.dishes = this.dishes.filter((x) => x.ownerId !== e.id);
+    // 한 사람 앞에는 술 한 잔과 안주 한 접시까지: 같은 종류를 또 시키면 새것으로 바뀐다
+    this.dishes = this.dishes.filter((x) => x.ownerId !== e.id || x.drink !== DRINKS.has(name));
     const table = [...this.scene.tables].sort((p, q) => Math.hypot(p.x - e.x, p.y - e.y) - Math.hypot(q.x - e.x, q.y - e.y))[0];
     let x = e.x, y = e.y - 60;
     if (table) {
@@ -710,7 +712,7 @@ export class Game {
       if (bite > d.bites) {
         d.bites = bite;
         owner.emote = { text: d.drink ? '꿀꺽' : '냠', from: now, until: now + 900 };
-        if (d.drink) this.#motion(owner, d.name === '생맥주' || d.name === '맥주' ? 'drink' : 'sip', 2500);   // 맥주는 잔째, 나머지는 한 모금
+        this.#motion(owner, d.drink ? (DRINK_MOTION[d.name] ?? 'sip') : 'eat', d.name === '와인' ? 3000 : 2500);
         if (Math.abs(d.x - owner.x) > 8) owner.flip = d.x < owner.x;
         for (let k = 0; k < 4; k++) this.#spark(d.x, d.y - 6, d.drink ? '#ffe9a8' : '#e8b56a');
       }

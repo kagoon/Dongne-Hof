@@ -31,8 +31,9 @@ const MENU_ART = {
   생맥주: 'beer', 맥주: 'beer', 생맥: 'beer', 오백: 'beer',
   소주: 'soju',
   하이볼: 'highball',
+  와인: 'wine', 레드와인: 'wine',
 };
-const DRINK_ART = new Set(['beer', 'soju', 'highball']);
+const DRINK_ART = new Set(['beer', 'soju', 'highball', 'wine']);
 const DRINK_DESCRIPTIONS = [
   (n) => `${n}, 시원하게 준비했습니다.`,
   (n) => `${n} 한 잔, 오늘 하루도 고생 많으셨어요.`,
