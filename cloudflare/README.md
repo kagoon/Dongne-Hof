@@ -38,6 +38,8 @@ npx wrangler secret put MASTER_SECRET    # (선택) 마스터 입장 활성화. 
 ```
 마스터 입장 주소는 `/?master=1` 입니다.
 
+Cloudflare 대시보드에서 이 저장소를 Worker 에 연결해 두면(루트 디렉터리 `cloudflare`) `main` 에 푸시할 때마다 자동으로 배포됩니다.
+
 GitHub Actions 로 자동 배포하려면 저장소에 다음을 넣습니다.
 - Secrets: `CLOUDFLARE_API_TOKEN`(Workers 편집 권한), `CLOUDFLARE_ACCOUNT_ID`
 - Variables: `CLOUDFLARE_DEPLOY` = `true`
