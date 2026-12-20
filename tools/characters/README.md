@@ -27,18 +27,3 @@ cp characters.webp characters.json ../../../src/main/resources/static/assets/cha
 작게 그린 시트(캐릭터 65px 안팎)는 확대하면 흐려져서 쓰지 않는다.
 
 `cut.py` 는 처음 받은 서 있는 그림 시트 4장을 자를 때 쓴 스크립트다(경로가 스크립트 안에 고정).
-
-## 모션 캐릭터 (숨쉬기·두리번·건배·웃기·마시기·졸기·비틀거리기)
-
-```bash
-# tools/characters/sheets/<id>/ 에 시트(한 줄 4칸)와 motions.json 을 둔다. 예: sheets/c32/motions.json
-cd tools/characters/cuts
-python3 ../cut_motion.py c32          # motions_c32.webp/json + 서 있는 그림·걷기 컷 생성
-python3 ../atlas.py                   # characters.json 의 motions 목록에 자동으로 올라간다
-cp characters.webp characters.json ../../../src/main/resources/static/assets/characters/
-cp motions_c32.webp ../../../src/main/resources/static/assets/characters/motions/c32.webp
-cp motions_c32.json ../../../src/main/resources/static/assets/characters/motions/c32.json
-```
-
-모션 이름: breathe, blink, look, walk, cheers, laugh, drink, doze, stagger. 없는 모션은 기본 그림으로 대신한다.
-모션 그림은 그 캐릭터가 화면에 처음 나올 때 받는다.

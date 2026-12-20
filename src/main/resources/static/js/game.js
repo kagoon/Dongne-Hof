@@ -12,10 +12,6 @@ const DISH_KEEP_MS = 6 * 60_000; // 주인이 자리를 떠나 있어도 이 시
 const DISH_REACH = 120;          // 이 거리 안에 있어야 먹는다
 const TABLE_TOP = 38;            // 상판 높이(scenes.js 의 TABLE_H 와 같다)
 const DRINKS = new Set(['생맥주', '맥주', '소주', '하이볼']);
-const TIPSY_AFTER = 3;           // 이만큼 마시면 한동안 비틀거리며 걷는다
-const TIPSY_MS = 120_000;
-const DOZE_AFTER_MS = 180_000;   // 이만큼 가만히 있으면 존다
-const LAUGH_RE = /[ㅋㅎ]{3,}|하하|ㅋㅋ$/;
 const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
 const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
 const NPC_HOME = { x: 600, y: 240 };   // 알바의 제자리(카운터 안)
@@ -89,7 +85,6 @@ export class Game {
       case 'player.move': {
         const e = this.entities.get(d.id);
         if (!e) return;
-        this.#active(e);
         if (d.id !== this.selfId || Math.hypot(e.tx - d.x, e.ty - d.y) > 2) {
           e.tx = d.x; e.ty = d.y;
         }
@@ -97,11 +92,7 @@ export class Game {
       }
       case 'chat': {
         const e = this.entities.get(d.id);
-        if (e) {
-          this.#active(e);
-          this.#say(e, d.text);
-          if (LAUGH_RE.test(d.text)) this.#motion(e, 'laugh', 1500);
-        }
+        if (e) this.#say(e, d.text);
         this.hooks.onChatLog?.(d.nickname, d.text);
         return;
       }
@@ -172,18 +163,7 @@ export class Game {
       x: p.x, y: p.y, tx: p.x, ty: p.y,
       dir: 'down', moving: false, t: Math.random() * 10,
       bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, flip: null, path: null,
-      motion: null, lastActive: performance.now(), drinks: 0, tipsyUntil: 0,
     };
-  }
-
-  /** 그려 둔 동작(웃기·마시기·졸기) 재생. 모션 그림이 없는 캐릭터는 무시된다. */
-  #motion(e, name, ms, loop = false) {
-    e.motion = { name, start: performance.now(), until: performance.now() + ms, loop };
-  }
-
-  #active(e) {
-    e.lastActive = performance.now();
-    if (e.motion?.name === 'doze') e.motion = null;   // 뭔가 하면 잠에서 깬다
   }
 
   #say(e, text, ms = BUBBLE_MS) {
@@ -196,7 +176,6 @@ export class Game {
     const all = [...this.entities.values()];
     if (this.#npcVisible()) all.push(this.npc);
     all.forEach((e, i) => {
-      this.#active(e);
       e.cheersUntil = now + CHEERS_MS + i * 40;
       e.bubble = { text: e.id === d.id ? '건배!! 🍻' : '건배!', until: now + 2200 };
       for (let k = 0; k < 10; k++) this.#spark(e.x, e.y - this.renderer.height(e.avatar) + 10);
@@ -212,8 +191,6 @@ export class Game {
     const a = this.entities.get(d.id);
     const t = d.targetId ? this.entities.get(d.targetId) : null;
     if (!a) return;
-    this.#active(a);
-    if (t) this.#active(t);
     const face = (from, to) => { from.dir = Math.abs(to.x - from.x) > 6 ? (to.x < from.x ? 'left' : 'right') : from.dir; };
     const emote = (e, text, ms = 2200) => { e.emote = { text, from: now, until: now + ms }; };
     const fly = (text) => this.particles.push({ fly: true, text, x0: a.x, y0: a.y - 60, x1: t.x, y1: t.y - 60, life: 0.7, max: 0.7 });
@@ -237,7 +214,7 @@ export class Game {
         break;
       case 'pour':
         if (!t) return;
-        face(a, t); fly('🍶'); emote(t, '🍺+1'); pop(); this.#motion(t, 'drink', 2500);
+        face(a, t); fly('🍶'); emote(t, '🍺+1'); pop();
         line = `${to}에게 한 잔 따라줬어요 🍶`;
         break;
       case 'highfive':
@@ -248,9 +225,9 @@ export class Game {
         pop();
         line = `${to}와 하이파이브! 🙌`;
         break;
-      case 'laugh': emote(a, '😂', 2600); this.#motion(a, 'laugh', 1500); line = '크게 웃었어요 😂'; break;
+      case 'laugh': emote(a, '😂', 2600); line = '크게 웃었어요 😂'; break;
       case 'clap': emote(a, '👏', 2600); pop(); line = '박수를 쳤어요 👏'; break;
-      case 'sleep': emote(a, '💤', 4000); this.#motion(a, 'doze', 8000, true); line = '꾸벅꾸벅 졸아요 💤'; break;
+      case 'sleep': emote(a, '💤', 4000); line = '꾸벅꾸벅 졸아요 💤'; break;
       case 'dance': emote(a, '🎶', 3600); a.danceUntil = now + 3600; line = '신나게 춤을 춰요 💃'; break;
       default: return;
     }
@@ -291,7 +268,6 @@ export class Game {
       }
       y = table.y - TABLE_TOP - 4;
     }
-    if (DRINKS.has(name) && ++e.drinks >= TIPSY_AFTER) { e.drinks = 0; e.tipsyUntil = now + TIPSY_MS; }
     this.dishes.push({
       ownerId: e.id, nickname: e.nickname, img, name, from, table, x, y,
       start: now, eaten: 0, bites: 0, landed: false, drink: DRINKS.has(name),
@@ -643,18 +619,11 @@ export class Game {
         e.dir = dirFromDelta(dx, dy, e.dir);
         if (Math.abs(dx) > 4) e.flip = dx < 0;     // 위아래로 걸을 때도 가는 쪽(좌우)을 본다
         e.moving = true;
-        e.motion = null;
       } else {
         e.x = e.tx; e.y = e.ty;
         e.moving = false;
       }
       e.t += dt;
-      if (e.motion && !e.motion.loop && e.motion.until <= performance.now()) e.motion = null;
-      else if (e.motion?.loop && e.motion.until <= performance.now() && e.motion.name !== 'doze') e.motion = null;
-      // 한참 가만히 있으면 존다(무언가 하면 깬다). 졸기 메뉴로 재운 것은 시간이 지나면 깬다.
-      const idle = performance.now() - e.lastActive;
-      if (!e.motion && !e.moving && idle > DOZE_AFTER_MS) e.motion = { name: 'doze', start: performance.now(), until: Infinity, loop: true };
-      else if (e.motion?.name === 'doze' && e.motion.until !== Infinity && e.motion.until <= performance.now()) e.motion = null;
     }
     this.#npcUpdate(dt, performance.now());
     const me = this.entities.get(this.selfId);
@@ -710,7 +679,6 @@ export class Game {
       if (bite > d.bites) {
         d.bites = bite;
         owner.emote = { text: d.drink ? '꿀꺽' : '냠', from: now, until: now + 900 };
-        if (d.drink) this.#motion(owner, 'drink', 2500);
         if (Math.abs(d.x - owner.x) > 8) owner.flip = d.x < owner.x;
         for (let k = 0; k < 4; k++) this.#spark(d.x, d.y - 6, d.drink ? '#ffe9a8' : '#e8b56a');
       }
@@ -874,10 +842,7 @@ export class Game {
     // 통짜 그림은 건배 동작을 시작 시점부터의 시간으로 재생한다
     const t = anim === 'cheers' && e.avatar.sprite ? (now - (e.cheersUntil - CHEERS_MS)) / 1000 : e.t;
     const flip = e.danceUntil > now && !e.moving ? Math.floor(e.t * 5) % 2 === 0 : e.flip;
-    const pose = { dir, anim, t: Math.max(0, t), flip };
-    if (anim === 'walk' && e.tipsyUntil > now) pose.motion = { name: 'stagger' };
-    else if (anim === 'idle' && e.motion) pose.motion = { name: e.motion.name, t: (now - e.motion.start) / 1000, loop: e.motion.loop };
-    this.renderer.draw(this.ctx, e.avatar, e.x, y, pose);
+    this.renderer.draw(this.ctx, e.avatar, e.x, y, { dir, anim, t: Math.max(0, t), flip });
   }
 
   #drawLabels(e, now) {
