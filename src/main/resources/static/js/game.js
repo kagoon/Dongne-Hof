@@ -7,7 +7,11 @@ import { clink, pop } from './sound.js';
 const WALK_SPEED = 170;          // 월드 단위/초
 const BUBBLE_MS = 4500;
 const CHEERS_MS = 1600;
-const DISH_MS = 40_000;          // 서빙된 안주를 다 먹는 데 걸리는 시간
+const DISH_MS = 40_000;          // 서빙된 안주를 다 먹는 데 걸리는 시간(주인이 곁에 있는 동안만 흐른다)
+const DISH_KEEP_MS = 6 * 60_000; // 주인이 자리를 떠나 있어도 이 시간이 지나면 치운다
+const DISH_REACH = 120;          // 이 거리 안에 있어야 먹는다
+const TABLE_TOP = 38;            // 상판 높이(scenes.js 의 TABLE_H 와 같다)
+const DRINKS = new Set(['생맥주', '맥주', '소주', '하이볼']);
 const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
 const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
 const NPC_HOME = { x: 600, y: 240 };   // 알바의 제자리(카운터 안)
@@ -31,6 +35,8 @@ export class Game {
     this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', ...NPC_HOME });
     Object.assign(this.npc, { state: 'idle', jobs: [], route: [], waitUntil: 0, retries: 0 });
     this.dishImages = new Map();
+    this.dishes = [];              // 테이블 위에 놓인 안주·술
+    this.hoverTable = null;
     this.cam = { x: 0, y: 0, scale: 1 };
     this.textScale = 1;
     this.dpr = 1;
@@ -44,7 +50,12 @@ export class Game {
     canvas.addEventListener('pointercancel', () => this.#clearTouch());
     canvas.addEventListener('pointermove', (e) => {
       if (this.touch && Math.hypot(e.clientX - this.touch.x, e.clientY - this.touch.y) > 12) this.#clearTouch();
+      if (e.pointerType === 'mouse' && this.scene) {     // 마우스를 올린 테이블의 빈자리를 보여 준다
+        const { x, y } = this.#toWorld(e.clientX, e.clientY);
+        this.hoverTable = this.scene.tableHit(x, y);
+      }
     });
+    canvas.addEventListener('pointerleave', () => { this.hoverTable = null; });
     canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       this.#context(e.clientX, e.clientY);
@@ -68,6 +79,7 @@ export class Game {
       case 'player.leave':
         this.hooks.onPresence?.('leave', d.id, this.entities.get(d.id)?.nickname);
         this.entities.delete(d.id);
+        this.dishes = this.dishes.filter((x) => x.ownerId !== d.id);
         this.hooks.onRoster?.(this.#guestCount());
         return;
       case 'player.move': {
@@ -85,8 +97,18 @@ export class Game {
         return;
       }
       case 'npc.say': {
-        if (this.#npcVisible()) this.#say(this.npc, d.text, 6500);
-        this.hooks.onChatLog?.(d.name, d.text, 'npc');
+        // 누군가 알바를 불렀으면(toId) 그 손님 곁으로 걸어가서 말한다
+        const canWalk = this.space?.type === 'PRIVATE' || this.counter.mode === 'ALBA';
+        if (d.toId && canWalk && this.entities.has(d.toId)) this.npc.jobs.push({ visit: true, forId: d.toId, text: d.text });
+        else if (this.#npcVisible()) this.#say(this.npc, d.text, 6500);
+        this.hooks.onChatLog?.(d.name, d.text, 'npc', d.suggest ? { suggest: d.suggest } : null);
+        return;
+      }
+      case 'whisper': {
+        const e = this.entities.get(d.id);
+        if (e) this.#say(e, `🤫 ${d.text}`);
+        const mine = d.id === this.selfId;
+        this.hooks.onChatLog?.(mine ? `🤫 ${d.targetNickname}님에게` : `🤫 ${d.nickname}님의 귓속말`, d.text, 'whisper');
         return;
       }
       case 'cheers': return this.#cheers(d);
@@ -119,6 +141,8 @@ export class Game {
     this.counter = d.counter;
     this.npc.nickname = d.counter.name;
     this.#npcReset(false);
+    this.dishes = [];
+    this.hoverTable = null;
     this.particles = [];
     const me = this.entities.get(this.selfId);
     if (me) { this.cam.x = me.x; this.cam.y = me.y; }
@@ -138,7 +162,7 @@ export class Game {
       id: p.id, nickname: p.nickname, avatar: p.avatar, role: p.role,
       x: p.x, y: p.y, tx: p.x, ty: p.y,
       dir: 'down', moving: false, t: Math.random() * 10,
-      bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, dish: null, flip: null, path: null,
+      bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, flip: null, path: null,
     };
   }
 
@@ -229,9 +253,25 @@ export class Game {
     this.hooks.onDish?.(d);
   }
 
+  /** 안주는 손님과 가장 가까운 테이블 위, 손님 쪽 가장자리에 놓인다(따라다니지 않는다) */
   #putDish(e, img, name, from) {
     const now = performance.now();
-    e.dish = { img, name, from, start: now, until: now + DISH_ARRIVE_MS + DISH_MS, bites: 0 };
+    this.dishes = this.dishes.filter((x) => x.ownerId !== e.id);
+    const table = [...this.scene.tables].sort((p, q) => Math.hypot(p.x - e.x, p.y - e.y) - Math.hypot(q.x - e.x, q.y - e.y))[0];
+    let x = e.x, y = e.y - 60;
+    if (table) {
+      const reach = table.rx * 0.62;
+      x = table.x + Math.max(-reach, Math.min(reach, (e.x - table.x) * 0.6));
+      const others = this.dishes.filter((o) => o.table === table);
+      for (let i = 0; i < 6 && others.some((o) => Math.abs(o.x - x) < 30); i++) {   // 이미 놓인 접시 옆으로
+        x = table.x + ((x - table.x + 30 + reach) % (2 * reach)) - reach;
+      }
+      y = table.y - TABLE_TOP - 4;
+    }
+    this.dishes.push({
+      ownerId: e.id, nickname: e.nickname, img, name, from, table, x, y,
+      start: now, eaten: 0, bites: 0, landed: false, drink: DRINKS.has(name),
+    });
   }
 
   // ------------------------------------------------------------ 알바: 제자리는 카운터, 주문이 나오면 손님 곁까지 들고 간다
@@ -245,7 +285,7 @@ export class Game {
   /** 제자리로 되돌린다. deliver 면 들고 있던 주문은 그 자리에서 건넨 것으로 친다. */
   #npcReset(deliver) {
     const n = this.npc;
-    if (deliver) for (const job of n.jobs) this.#handOver(job, { x: 600, y: 200 });
+    if (deliver) for (const job of n.jobs) if (!job.visit) this.#handOver(job, { x: 600, y: 200 });
     Object.assign(n, { ...NPC_HOME, tx: NPC_HOME.x, ty: NPC_HOME.y, state: 'idle', jobs: [], route: [], moving: false, flip: null, dir: 'down', bubble: null });
   }
 
@@ -282,7 +322,11 @@ export class Game {
 
   #npcDepart() {
     const n = this.npc;
-    while (n.jobs.length && !this.entities.get(n.jobs[0].d.forId)) this.#handOver(n.jobs.shift(), null);   // 그새 나간 손님
+    const gone = (job) => !this.entities.get(job.visit ? job.forId : job.d.forId);
+    while (n.jobs.length && gone(n.jobs[0])) {      // 그새 나간 손님
+      const job = n.jobs.shift();
+      if (!job.visit) this.#handOver(job, null);
+    }
     if (!n.jobs.length) return n.state === 'idle' ? undefined : this.#npcReturn();
     if (this.space.type === 'PRIVATE' && n.state === 'idle') {   // 별실: 문으로 들어온다
       const door = this.scene.exitSpot();
@@ -290,7 +334,7 @@ export class Game {
     }
     n.retries = 0;
     n.state = 'going';
-    n.route = this.#npcRouteTo(this.entities.get(n.jobs[0].d.forId));
+    n.route = this.#npcRouteTo(this.entities.get(n.jobs[0].visit ? n.jobs[0].forId : n.jobs[0].d.forId));
   }
 
   #npcReturn() {
@@ -337,7 +381,7 @@ export class Game {
     }
     // 손님 곁에 도착: 그새 자리를 옮겼으면 두 번까지 다시 따라간다
     const job = n.jobs[0];
-    const e = job && this.entities.get(job.d.forId);
+    const e = job && this.entities.get(job.visit ? job.forId : job.d.forId);
     if (e && Math.hypot(e.x - n.x, e.y - n.y) > 100 && n.retries < 2) {
       n.retries++;
       n.route = this.#npcRouteTo(e);
@@ -347,11 +391,11 @@ export class Game {
     if (e) {
       n.flip = e.x < n.x;
       n.dir = n.flip ? 'left' : 'right';
-      this.#say(n, '맛있게 드세요!', 2600);
+      this.#say(n, job.visit ? job.text : '맛있게 드세요!', job.visit ? 6000 : 2600);
     }
-    this.#handOver(job, { x: n.x + (n.flip ? -28 : 28), y: n.y - 70 });
+    if (!job.visit) this.#handOver(job, { x: n.x + (n.flip ? -28 : 28), y: n.y - 70 });
     n.state = 'serving';
-    n.waitUntil = now + 1200;
+    n.waitUntil = now + (job.visit ? 4200 : 1200);
   }
 
   #spark(x, y, color) {
@@ -403,20 +447,45 @@ export class Game {
     const me = this.entities.get(this.selfId);
     if (!me) return;
     const { x: wx, y: wy } = this.#toWorld(clientX, clientY);
+    // 사람(나 포함)을 누르면 걸어가서 겹치지 않고 메뉴를 연다. 카운터도 마찬가지.
+    if (this.#entityAt(wx, wy) || this.scene.hitCounter(wx, wy)) return this.#context(clientX, clientY);
     if (this.scene.hitDoor(wx, wy)) return this.goDoor();
     if (this.scene.hitExit(wx, wy)) return this.goExit();
     this.walk(wx, wy);
   }
 
-  /** 우클릭(길게 누르기) 대상 판정 → 메뉴는 main.js 가 그린다 */
+  #entityAt(x, y) {
+    let hit = null;
+    for (const e of this.entities.values()) {
+      if (Math.abs(x - e.x) < 26 && y > e.y - this.renderer.height(e.avatar) - 22 && y < e.y + 10 && (!hit || e.y > hit.y)) hit = e;
+    }
+    return hit;
+  }
+
+  /** 합석: 상대가 선 테이블의 빈자리로, 테이블이 없으면 바로 옆으로 */
+  joinNear(id) {
+    const me = this.entities.get(this.selfId);
+    const t = this.entities.get(id);
+    if (!me || !t) return;
+    this.pendingAction = null;
+    const table = this.scene.tableAt(t.tx, t.ty, 46);
+    let dest;
+    if (table) dest = this.#freeSeat(table, me, t.tx, t.ty);
+    else {
+      const [minX, minY, maxX, maxY] = this.space.bounds;
+      const side = me.x < t.x ? -1 : 1;
+      dest = { x: Math.max(minX, Math.min(maxX, t.tx + side * 52)), y: Math.max(minY, Math.min(maxY, t.ty)) };
+    }
+    this.#go(me, dest);
+    this.#ripple(dest.x, dest.y);
+  }
+
+  /** 우클릭(길게 누르기)·사람 누르기 대상 판정 → 메뉴는 main.js 가 그린다 */
   #context(clientX, clientY) {
     if (!this.space) return;
     const { x, y } = this.#toWorld(clientX, clientY);
     let target = { kind: 'floor', x, y };
-    let hit = null;
-    for (const e of this.entities.values()) {
-      if (Math.abs(x - e.x) < 26 && y > e.y - this.renderer.height(e.avatar) && y < e.y + 10 && (!hit || e.y > hit.y)) hit = e;
-    }
+    const hit = this.#entityAt(x, y);
     if (hit) {
       target = { kind: hit.id === this.selfId ? 'self' : 'player', id: hit.id, nickname: hit.nickname, role: hit.role };
     } else if (this.scene.hitDoor(x, y)) {
@@ -520,7 +589,7 @@ export class Game {
       const vh = Math.max(240, h - BOTTOM_BAR);
       const fit = Math.min(w / this.space.width, vh / this.space.height);
       // 세로 화면(폰): 전체를 다 보여 주면 캐릭터가 너무 작아진다 → 가로 400 정도만 보이게 키우고 카메라가 따라다닌다
-      this.cam.scale = w < h ? Math.max(fit, Math.min(vh / this.space.height, w / 400)) : fit;
+      this.cam.scale = w < h ? Math.max(fit, Math.min(vh / this.space.height, w / (this.space.type === 'PRIVATE' ? 290 : 400))) : fit;
       // 화면이 작아 축소된 경우에도 이름표·말풍선 글자는 읽을 수 있는 크기를 유지한다
       this.textScale = Math.min(1.8, Math.max(1, 1 / this.cam.scale));
       // 조작 버튼·채팅을 장면 폭에 맞춘다(가로로 아주 넓은 모니터에서 양 끝으로 흩어지지 않게)
@@ -585,11 +654,102 @@ export class Game {
       this.cam.x += (cx - this.cam.x) * Math.min(1, dt * 6);
       this.cam.y += (cy - this.cam.y) * Math.min(1, dt * 6);
     }
+    this.#updateDishes(dt);
     for (const p of this.particles) {
       p.life -= dt;
       if (!p.ripple && !p.fly) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; }
     }
     this.particles = this.particles.filter((p) => p.life > 0);
+  }
+
+  /** 주인이 곁에 있을 때만 줄어든다. 다 먹으면 치운다. */
+  #updateDishes(dt) {
+    const now = performance.now();
+    this.dishes = this.dishes.filter((d) => {
+      const owner = this.entities.get(d.ownerId);
+      if (!owner || now - d.start > DISH_KEEP_MS) return false;
+      if (now - d.start < DISH_ARRIVE_MS) return true;
+      if (!d.landed) {
+        d.landed = true;
+        for (let k = 0; k < 12; k++) this.#spark(d.x, d.y, '#fff3c4');
+      }
+      if (Math.hypot(owner.x - d.x, owner.y - (d.table ? d.table.y : d.y)) > DISH_REACH || owner.moving) return true;
+      d.eaten += dt * 1000;
+      const bite = Math.floor(d.eaten / BITE_EVERY_MS);
+      if (bite > d.bites) {
+        d.bites = bite;
+        owner.emote = { text: d.drink ? '꿀꺽' : '냠', from: now, until: now + 900 };
+        if (Math.abs(d.x - owner.x) > 8) owner.flip = d.x < owner.x;
+        for (let k = 0; k < 4; k++) this.#spark(d.x, d.y - 6, d.drink ? '#ffe9a8' : '#e8b56a');
+      }
+      if (d.eaten >= DISH_MS) {
+        owner.emote = { text: d.drink ? '캬~' : '😋', from: now, until: now + 1800 };
+        return false;
+      }
+      return true;
+    });
+  }
+
+  /** 가까이 있거나 마우스를 올린 테이블의 빈자리 표시 */
+  #drawSeats(me) {
+    const { ctx } = this;
+    const [minX, minY, maxX, maxY] = this.space.bounds;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 3);
+    for (const t of this.scene.tables) {
+      const hover = t === this.hoverTable;
+      const near = me && Math.hypot(me.x - t.x, me.y - t.y) < 150;
+      if (!hover && !near) continue;
+      for (const seat of t.seats) {
+        if (seat.x < minX || seat.x > maxX || seat.y < minY || seat.y > maxY) continue;
+        let taken = false;
+        for (const e of this.entities.values()) if (Math.hypot(e.tx - seat.x, e.ty - seat.y) < 18) { taken = true; break; }
+        if (taken) continue;
+        ctx.strokeStyle = `rgba(255,214,140,${hover ? 0.55 + 0.3 * pulse : 0.28})`;
+        ctx.lineWidth = hover ? 2 : 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.ellipse(seat.x, seat.y, 15, 6.5, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+  }
+
+  #drawDishOnTable(d, now) {
+    const { ctx } = this;
+    const age = now - d.start;
+    let x = d.x, y = d.y, size = 1 - 0.4 * Math.min(1, d.eaten / DISH_MS);
+    if (age < DISH_ARRIVE_MS) {    // 알바 손에서 테이블로
+      const k = age / DISH_ARRIVE_MS;
+      const ease = 1 - (1 - k) ** 3;
+      x = d.from.x + (d.x - d.from.x) * ease;
+      y = d.from.y + (d.y - d.from.y) * ease - Math.sin(k * Math.PI) * 30;
+      size = 0.7 + 0.3 * ease;
+    }
+    const w = 50 * size, h = 39 * size;
+    if (d.img.complete && d.img.naturalWidth) {
+      ctx.drawImage(d.img, x - w / 2, y - h * 0.72, w, h);
+    } else {
+      ctx.fillStyle = '#f8f4ec';
+      ctx.beginPath(); ctx.ellipse(x, y, w * 0.4, h * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  /** 접시 이름표: 누구의 무엇인지 */
+  #drawDishLabel(d, now) {
+    if (now - d.start < DISH_ARRIVE_MS) return;
+    const { ctx } = this;
+    const ts = this.textScale;
+    const mine = d.ownerId === this.selfId;
+    const text = `${d.nickname} · ${d.name}`;
+    ctx.font = `600 ${10 * ts}px "Noto Sans KR", sans-serif`;
+    ctx.textAlign = 'center';
+    const w = ctx.measureText(text).width + 10 * ts;
+    // 같은 테이블의 이름표끼리 겹치지 않게 한 줄씩 엇갈린다
+    const row = this.dishes.filter((o) => o.table === d.table).sort((p, q) => p.x - q.x).indexOf(d) % 2;
+    const top = d.y + 13 + row * 15 * ts;
+    ctx.fillStyle = mine ? 'rgba(255,236,190,0.95)' : 'rgba(255,244,226,0.82)';
+    ctx.beginPath(); ctx.roundRect(d.x - w / 2, top, w, 14 * ts, 7 * ts); ctx.fill();
+    ctx.fillStyle = '#3a2412';
+    ctx.fillText(text, d.x, top + 10.5 * ts);
   }
 
   #render() {
@@ -604,8 +764,10 @@ export class Game {
       canvas.width / 2 - this.cam.x * s,
       (canvas.height - BOTTOM_BAR * this.dpr) / 2 - this.cam.y * s);
 
+    this.#drawBeyond(ctx);
     this.scene.drawBackground(ctx);
     const now = performance.now();
+    this.#drawSeats(this.entities.get(this.selfId));
     const list = [...this.entities.values()];
     if (this.#npcVisible()) list.push(this.npc);
     list.sort((a, b) => a.y - b.y);
@@ -615,9 +777,15 @@ export class Game {
     behind.forEach((e) => this.#drawEntity(e, now));
     // 테이블 상판을 캐릭터와 섞어 y 순서로 그린다 → 뒤쪽 자리에 앉은 사람은 상판에 다리가 가려진다
     const tables = this.scene.tables.map((t) => ({ table: t, y: t.y }));
-    const layered = [...front, ...tables].sort((a, b) => a.y - b.y);
+    // 접시는 놓인 테이블 상판 바로 다음에 그린다(날아오는 중에는 맨 위)
+    const plates = this.dishes.map((d) => ({ plate: d, y: d.table && now - d.start >= DISH_ARRIVE_MS ? d.table.y + 0.5 : Infinity }));
+    const layered = [...front, ...tables, ...plates].sort((a, b) => a.y - b.y);
     this.scene.drawForeground(ctx);
-    layered.forEach((o) => (o.table ? this.scene.drawTable(ctx, o.table) : this.#drawEntity(o, now)));
+    layered.forEach((o) => {
+      if (o.table) this.scene.drawTable(ctx, o.table);
+      else if (o.plate) this.#drawDishOnTable(o.plate, now);
+      else this.#drawEntity(o, now);
+    });
 
     for (const p of this.particles) {
       if (p.ripple) {
@@ -644,7 +812,22 @@ export class Game {
     this.scene.drawLighting(ctx, this.time);
 
     // 라벨/말풍선은 조명 위에 선명하게
+    this.dishes.forEach((d) => this.#drawDishLabel(d, now));
     list.forEach((e) => this.#drawLabels(e, now));
+  }
+
+  /** 장면 위아래로 화면이 남으면(세로 화면의 별실 등) 벽과 바닥을 이어 그려 검은 띠를 없앤다 */
+  #drawBeyond(ctx) {
+    const bg = this.scene.bg;
+    const { width: W, height: H } = this.space;
+    const spare = ((this.canvas.clientHeight - BOTTOM_BAR) / this.cam.scale - H) / 2;
+    if (!bg || spare < 4) return;
+    const far = spare + BOTTOM_BAR / this.cam.scale + 4;
+    ctx.drawImage(bg, 0, 0, bg.width, 2, 0, -far, W, far + 1);
+    ctx.drawImage(bg, 0, bg.height - 2, bg.width, 2, 0, H - 1, W, far + 1);
+    ctx.fillStyle = 'rgba(12,6,14,0.45)';
+    ctx.fillRect(0, -far, W, far);
+    ctx.fillRect(0, H, W, far);
   }
 
   #drawEntity(e, now) {
@@ -662,62 +845,6 @@ export class Game {
     this.renderer.draw(this.ctx, e.avatar, e.x, y, { dir, anim, t: Math.max(0, t), flip });
   }
 
-  /** 서빙된 안주: 머리 위에 떠 있고, 몇 초마다 한 입씩 먹어서 점점 줄어든다 */
-  #drawDish(e, now) {
-    const d = e.dish;
-    if (!d) return;
-    if (d.until <= now) {          // 다 먹음
-      e.dish = null;
-      e.emote = { text: '😋', from: now, until: now + 1800 };
-      return;
-    }
-    const { ctx } = this;
-    const top = e.y - this.renderer.height(e.avatar);
-    const home = { x: e.x, y: top - 24 };
-    const age = now - d.start;
-    let x = home.x, y = home.y, size = 1;
-
-    if (age < DISH_ARRIVE_MS) {    // 날아오는 중: 포물선
-      const k = age / DISH_ARRIVE_MS;
-      const ease = 1 - (1 - k) ** 3;
-      x = d.from.x + (home.x - d.from.x) * ease;
-      y = d.from.y + (home.y - d.from.y) * ease - Math.sin(k * Math.PI) * 46;
-      size = 0.6 + 0.4 * ease;
-    } else {
-      const eating = age - DISH_ARRIVE_MS;
-      if (!d.landed) {             // 도착: 반짝
-        d.landed = true;
-        for (let k = 0; k < 12; k++) this.#spark(home.x, home.y, '#fff3c4');
-      }
-      const bite = Math.floor(eating / BITE_EVERY_MS);
-      const phase = (eating % BITE_EVERY_MS) / BITE_EVERY_MS;
-      if (bite > d.bites) {        // 한 입: 냠 + 부스러기
-        d.bites = bite;
-        e.emote = { text: '냠', from: now, until: now + 900 };
-        for (let k = 0; k < 5; k++) this.#spark(e.x, top + 26, '#e8b56a');
-      }
-      // 한 입 먹기 직전에 접시가 입 쪽으로 내려왔다가 올라간다
-      const dip = phase > 0.82 ? Math.sin(((phase - 0.82) / 0.18) * Math.PI) : 0;
-      y = home.y + Math.sin(now / 420) * 2 + dip * 26;
-      size = 1 - 0.45 * Math.min(1, eating / DISH_MS);   // 먹을수록 줄어든다
-    }
-    const w = 62 * size, h = 48 * size;
-    ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    ctx.beginPath(); ctx.ellipse(x, y + h * 0.42, w * 0.42, 3, 0, 0, Math.PI * 2); ctx.fill();
-    if (d.img.complete && d.img.naturalWidth) {
-      ctx.drawImage(d.img, x - w / 2, y - h / 2, w, h);
-    } else {
-      ctx.fillStyle = '#f8f4ec';
-      ctx.beginPath(); ctx.ellipse(x, y, w * 0.4, h * 0.2, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    if (age < DISH_ARRIVE_MS + 5000) {                   // 처음 몇 초는 메뉴 이름
-      ctx.font = `600 ${10 * this.textScale}px "Noto Sans KR", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#fff3c4';
-      ctx.fillText(d.name, x, y - h / 2 - 4);
-    }
-  }
-
   #drawLabels(e, now) {
     const { ctx } = this;
     const isMe = e.id === this.selfId;
@@ -728,40 +855,42 @@ export class Game {
     const label = tag + e.nickname;
     const w = ctx.measureText(label).width + 10 * ts;
     ctx.fillStyle = isMe ? 'rgba(255,190,90,0.92)' : e.role === 'NPC' ? 'rgba(150,200,170,0.92)' : 'rgba(20,12,20,0.7)';
-    ctx.beginPath(); ctx.roundRect(e.x - w / 2, e.y + 6, w, 16 * ts, 8 * ts); ctx.fill();
+    // 이름표는 머리 위(발밑에 두면 테이블 다리·접시와 겹친다)
+    const head = e.y - this.renderer.height(e.avatar);
+    const tagTop = head - 6 - 16 * ts;
+    ctx.beginPath(); ctx.roundRect(e.x - w / 2, tagTop, w, 16 * ts, 8 * ts); ctx.fill();
     ctx.fillStyle = isMe || e.role === 'NPC' ? '#2a1408' : '#fff4e2';
-    ctx.fillText(label, e.x, e.y + 6 + 12 * ts);
-
-    this.#drawDish(e, now);
-    const lift = e.dish ? 54 : 0;        // 안주가 머리 위에 있으면 말풍선·감정 표현은 그 위로
+    ctx.fillText(label, e.x, tagTop + 12 * ts);
     ctx.textAlign = 'center';
     if (e.emote && e.emote.until > now) {
       const k = (now - e.emote.from) / (e.emote.until - e.emote.from);
       ctx.font = 'bold 24px sans-serif';
       ctx.globalAlpha = k > 0.8 ? (1 - k) * 5 : 1;
       ctx.fillStyle = '#fff3c4';
-      ctx.fillText(e.emote.text, e.x + 24, e.y - this.renderer.height(e.avatar) + 6 - k * 16);
+      ctx.fillText(e.emote.text, e.x + 30, head + 22 - k * 16);
       ctx.globalAlpha = 1;
     } else if (e.emote) {
       e.emote = null;
     }
     if (e.bubble && e.bubble.until > now) {
-      drawBubble(ctx, e.bubble.text, e.x, e.y - this.renderer.height(e.avatar) - 6 - lift, ts);
+      const half = this.canvas.clientWidth / this.cam.scale / 2;    // 말풍선이 화면 밖으로 나가지 않게
+      drawBubble(ctx, e.bubble.text, e.x, tagTop - 9, ts, this.cam.x - half + 6, this.cam.x + half - 6);
     } else if (e.bubble) {
       e.bubble = null;
     }
   }
 }
 
-function drawBubble(ctx, text, x, y, ts = 1) {
+function drawBubble(ctx, text, x, y, ts = 1, minX = -Infinity, maxX = Infinity) {
   ctx.font = `${12 * ts}px "Noto Sans KR", sans-serif`;
-  const maxW = 170 * ts;
-  const lines = wrap(ctx, text, maxW).slice(0, 4);
+  const maxW = 190 * ts;
+  const lines = wrap(ctx, text, maxW).slice(0, 7);   // 80자까지 잘리지 않게
   const lh = 16 * ts;
   const w = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width))) + 16 * ts;
   const h = lines.length * lh + 10 * ts;
-  const bx = x - w / 2;
+  const bx = Math.max(minX, Math.min(maxX - w, x - w / 2));
   const by = y - h;
+  const cx = bx + w / 2;
   ctx.fillStyle = 'rgba(255,250,240,0.96)';
   ctx.strokeStyle = 'rgba(60,30,20,0.6)';
   ctx.lineWidth = 1;
@@ -772,7 +901,7 @@ function drawBubble(ctx, text, x, y, ts = 1) {
   ctx.stroke();
   ctx.fillStyle = '#2a1a12';
   ctx.textAlign = 'center';
-  lines.forEach((l, i) => ctx.fillText(l, x, by + 5 * ts + 12 * ts + i * lh));
+  lines.forEach((l, i) => ctx.fillText(l, cx, by + 5 * ts + 12 * ts + i * lh));
 }
 
 function wrap(ctx, text, maxW) {

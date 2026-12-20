@@ -54,8 +54,9 @@
 
     <div class="hud-top">
       <div class="pill" id="spaceName">홀</div>
-      <div class="pill" id="counterBadge">🧑‍🍳 알바 근무중</div>
+      <button type="button" class="pill btn" id="counterBadge" title="알바 부르기">🧑‍🍳 알바 부르기</button>
       <div class="hud-actions">
+        <button id="historyBtn" class="pill btn" title="지난 대화 보기">💬 기록</button>
         <button id="copyInviteBtn" class="pill btn" hidden>🔗 초대링크</button>
         <button id="leaveRoomBtn" class="pill btn" hidden>🚪 홀로</button>
         <button id="roomsBtn" class="pill btn">🚪 별실</button>
@@ -63,6 +64,11 @@
     </div>
 
     <ol id="chatLog" class="chat-log" aria-live="polite"></ol>
+    <aside id="historyPanel" class="history" hidden>
+      <header><b>💬 지난 대화</b><span>이 자리에서 본 대화만 남아요</span><button type="button" id="historyClose" aria-label="닫기">✕</button></header>
+      <ol id="historyList"></ol>
+    </aside>
+    <div id="whisperChip" class="whisper-chip" hidden><span id="whisperName"></span><button type="button" id="whisperOff" aria-label="귓속말 끄기">✕</button></div>
     <div id="toast" class="toast" hidden></div>
     <div id="banner" class="banner" role="status" hidden></div>
 
@@ -73,7 +79,7 @@
 
     <form id="chatForm" class="hud-bottom" autocomplete="off">
       <button type="button" id="cheersBtn" class="round">🍻<small>건배</small></button>
-      <input id="chatInput" maxlength="80" placeholder="Enter 로 말 걸기…" enterkeyhint="send">
+      <div class="chat-field"><input id="chatInput" maxlength="80" placeholder="Enter 로 말 걸기…" enterkeyhint="send"><span id="chatCount" class="chat-count" hidden></span></div>
       <button type="submit" class="round send">↑</button>
       <button type="button" id="orderBtn" class="round">🍢<small>주문</small></button>
     </form>
@@ -92,7 +98,7 @@
           <select id="roomCap"><option>4</option><option>5</option><option selected>6</option></select>
         </label>
         <input id="roomPw" inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="비밀번호 4자리 (선택)">
-        <button class="primary" type="submit">테이블 만들기</button>
+        <button class="primary" type="submit" id="createRoomBtn">테이블 만들기</button>
       </form>
     </details>
   </dialog>
@@ -100,7 +106,11 @@
   <!-- ============ 주문 모달 ============ -->
   <dialog id="orderModal" class="modal">
     <form method="dialog" class="modal-head"><h2>주문하기</h2><button class="x" aria-label="닫기">✕</button></form>
+    <h3 class="menu-title">술</h3>
+    <div id="drinkGrid" class="menu-grid"></div>
+    <h3 class="menu-title">안주</h3>
     <div id="menuGrid" class="menu-grid"></div>
+    <button type="button" id="askPickBtn" class="ghost">🎲 알바에게 오늘의 추천 물어보기</button>
     <form id="customOrderForm" class="stack" autocomplete="off">
       <input id="customDish" maxlength="20" placeholder="메뉴판에 없는 안주도 OK! (예: 명란 감자전)" required>
       <button class="primary" type="submit">이걸로 주세요</button>

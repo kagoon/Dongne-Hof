@@ -227,6 +227,28 @@ await test('마스터: 인증, 주문서, 서빙, 퇴근 유예', async () => {
   assert.equal((await waitFor(guest.events, 'dish.served', 3000)).dish.name, '노가리', '밀린 주문은 알바가 이어받음');
 });
 
+await test('귓속말은 둘에게만, 알바 부르기와 오늘의 추천, 술 주문', async () => {
+  const [a, b, c] = await Promise.all([enter('귓A'), enter('귓B'), enter('귓C')]);
+  const [A, B, C] = await Promise.all([join(a.token, 'hall'), join(b.token, 'hall'), join(c.token, 'hall')]);
+  A.ws.send(JSON.stringify({ op: 'whisper', targetId: B.snap.self.id, text: '둘만의 얘기' }));
+  assert.equal((await waitFor(B.events, 'whisper')).text, '둘만의 얘기');
+  assert.equal((await waitFor(A.events, 'whisper')).targetNickname, '귓B', '보낸 사람에게도 확인용으로 온다');
+  await sleep(200);
+  assert.ok(!C.events.some((e) => e.type === 'whisper'), '다른 사람에게는 가지 않는다');
+  A.ws.send(JSON.stringify({ op: 'whisper', targetId: 'p-nobody', text: 'x' }));
+  await sleep(150);
+  assert.ok(A.events.some((e) => e.type === 'error' && e.data.code === 'WHISPER_GONE'));
+  A.ws.send(JSON.stringify({ op: 'alba', kind: 'recommend' }));
+  await sleep(400);   // 입장 인사(npc.say)와 구분하려고 잠깐 기다린다
+  const rec = true;
+  const pick = C.events.filter((e) => e.type === 'npc.say').map((e) => e.data).find((d) => d.suggest);
+  assert.ok(rec && pick && pick.toId === A.snap.self.id && pick.text.includes(pick.suggest), '추천은 메뉴 이름과 부른 사람을 담는다');
+  B.ws.send(JSON.stringify({ op: 'order', dish: '생맥주' }));
+  const served = await waitFor(B.events, 'dish.served', 3000);
+  assert.equal(served.dish.imageUrl, '/assets/dishes/beer.svg');
+  for (const x of [A, B, C]) x.ws.close();
+});
+
 await test('캐릭터는 가게 전체에서 한 명만: 선점, 별실 이동, 나가면 풀림', async () => {
   const pick = (sprite, nickname = '픽') => post('/api/enter', { nickname, avatar: { sprite } });
   const a = await pick('c31', '먼저');

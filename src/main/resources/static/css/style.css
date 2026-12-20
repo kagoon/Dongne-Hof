@@ -101,6 +101,9 @@ input, select { font: inherit; }
 
 .hud-bottom { position: absolute; left: var(--hud-left); width: var(--hud-width); bottom: 0; display: flex; gap: 8px; align-items: center;
   padding: 10px 10px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(0deg, rgba(10,5,14,.85), transparent); }
+.chat-field { flex: 1; min-width: 0; position: relative; display: flex; }
+.chat-count { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 11px; opacity: .7; pointer-events: none; }
+.chat-count.full { color: #ff8f7a; opacity: 1; font-weight: 700; }
 .hud-bottom input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18);
   background: rgba(0,0,0,.45); color: var(--paper); font-size: 16px; }
 .round { flex: none; width: 56px; height: 56px; border-radius: 50%; border: 1px solid rgba(255,179,92,.4);
@@ -183,3 +186,37 @@ input, select { font: inherit; }
 @media (max-height: 700px) {
   .chat-log li:nth-last-child(n+4) { display: none; }
 }
+
+/* 알바 추천의 "주문" 버튼처럼 기록 줄 안에서 누르는 것 */
+.chat-log li .log-action, .history .log-action { pointer-events: auto; margin-left: 8px; padding: 2px 9px; border-radius: 999px; border: 0;
+  background: var(--lamp); color: #2a1408; font-size: 12px; font-weight: 700; cursor: pointer; }
+.log-action:disabled { opacity: .5; }
+.chat-log li.whisper, .history li.whisper { background: rgba(70,40,90,.78); }
+.chat-log li.whisper b, .history li.whisper b { color: #e3c2ff; }
+
+/* 지난 대화 패널 */
+.history { position: absolute; left: calc(var(--hud-left) + 10px); bottom: 80px; width: min(400px, calc(var(--hud-width) - 20px)); max-height: min(60vh, 460px);
+  display: flex; flex-direction: column; background: rgba(20,10,24,.94); border: 1px solid rgba(255,255,255,.14); border-radius: 14px; z-index: 5; }
+.history[hidden] { display: none; }
+.history header { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 6px; }
+.history header span { font-size: 11px; opacity: .6; flex: 1; }
+.history header button { background: none; border: 0; color: var(--paper); font-size: 15px; cursor: pointer; }
+.history ol { list-style: none; margin: 0; padding: 0 12px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.history li { word-break: break-all; }
+.history li b { color: var(--lamp); margin-right: 6px; }
+.history li.npc b { color: #9ed0b0; }
+.history li.system { opacity: .65; font-style: italic; }
+.history li.whisper { padding: 2px 6px; border-radius: 6px; }
+.history time { font-size: 10px; opacity: .5; margin-right: 6px; font-style: normal; }
+
+.whisper-chip { position: absolute; left: calc(var(--hud-left) + 78px); bottom: 62px; display: flex; align-items: center; gap: 6px; z-index: 4;
+  padding: 4px 6px 4px 11px; border-radius: 999px; background: rgba(90,50,120,.95); font-size: 12px; }
+.whisper-chip[hidden] { display: none; }
+.whisper-chip button { background: rgba(255,255,255,.18); border: 0; color: #fff; border-radius: 50%; width: 20px; height: 20px; cursor: pointer; font-size: 11px; }
+
+.menu-title { margin: 12px 0 0; font-size: 13px; opacity: .7; font-weight: 600; }
+.menu-title + .menu-grid { margin-top: 6px; }
+button.ghost { width: 100%; margin-bottom: 12px; padding: 10px; border-radius: 12px; border: 1px dashed rgba(255,255,255,.3); background: none; color: var(--paper); cursor: pointer; }
+button.ghost:hover { background: rgba(255,179,92,.15); }
+#counterBadge { font-family: inherit; cursor: pointer; }
+.hud-top { flex-wrap: wrap; row-gap: 6px; }

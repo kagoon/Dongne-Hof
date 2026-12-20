@@ -1,5 +1,5 @@
 // 앱 진입점: 입장 화면 → REST 입장 → STOMP 연결 → 게임 HUD.
-import { MENU, randomAvatar, randomNickname } from './catalog.js';
+import { DRINK_MENU, MENU, randomAvatar, randomNickname } from './catalog.js';
 import { AvatarRenderer } from './render/avatarRenderer.js';
 import { PlaceholderSource } from './render/placeholderSource.js';
 import { SpriteSheetSource } from './render/spriteSheetSource.js';
@@ -264,9 +264,9 @@ function startGame(res, invite = null, resumed = false) {
       save({ nickname: $('#nickname').value.trim(), avatar });
     },
     onSnapshot: (d) => onSnapshot(d),
-    onChatLog: (name, text, kind) => logChat(name, text, kind),
+    onChatLog: (name, text, kind, extra) => logChat(name, text, kind, extra),
     onCounter: (c) => {
-      $('#counterBadge').textContent = c.mode === 'MASTER' ? `🍶 ${c.name} 영업중` : '🧑‍🍳 알바 근무중';
+      $('#counterBadge').textContent = c.mode === 'MASTER' ? `🍶 ${c.name} 영업중` : '🧑‍🍳 알바 부르기';
     },
     onDish: (d) => showDish(d),
     onRoster: (count) => renderSpaceName(count),
@@ -313,7 +313,9 @@ function onSnapshot(d) {
   // 홀과 별실의 대화는 따로다: 다른 공간으로 옮기면 이전 공간에서 본 대화를 화면에서 지운다
   if (currentSpace && currentSpace.id !== d.space.id) {
     $('#chatLog').replaceChildren();
+    $('#historyList').replaceChildren();
     $('#toast').hidden = true;
+    setWhisper(null);
   }
   currentSpace = d.space;
   isMaster = d.self.role === 'MASTER';
@@ -322,6 +324,7 @@ function onSnapshot(d) {
   selfSprite = d.self.avatar.sprite ?? null;
   saveSession({ spaceId: d.space.id, invite: d.space.inviteCode ?? null, x: d.self.x, y: d.self.y, prop: selfProp });
   closeMenu();
+  creatingRoom(false);
   const inRoom = d.space.type === 'PRIVATE';
   renderSpaceName(d.players.filter((p) => p.role !== 'MASTER').length);
   $('#leaveRoomBtn').hidden = !inRoom;
@@ -352,6 +355,8 @@ function onOtherEvent(ev) {
     case 'error':
       if (d.code === 'RATE_LIMITED') return toastText('조금만 천천히요~ 🙏');
       toastText(d.message);
+      creatingRoom(false);
+      if (d.code === 'WHISPER_GONE') setWhisper(null);
       if (['WRONG_PASSWORD', 'TOO_MANY_ATTEMPTS', 'ROOM_FULL', 'ROOM_NOT_FOUND'].includes(d.code)) loadRooms();
       return;
     case 'order.ack':
@@ -372,12 +377,52 @@ $('#chatForm').addEventListener('submit', (e) => {
   const input = $('#chatInput');
   const text = input.value.trim();
   if (!text) { input.blur(); return; }   // 빈 Enter: 채팅창에서 빠져나온다
-  net.chat(text);
+  if (whisperTo) net.whisper(whisperTo.id, text);
+  else net.chat(text);
   input.value = '';
+  updateCount();
 });
+
+// 글자 수 안내: 80자 제한에 가까워지면 보여 준다
+const CHAT_MAX = 80;
+function updateCount() {
+  const n = $('#chatInput').value.length;
+  const c = $('#chatCount');
+  c.hidden = n < CHAT_MAX - 20;
+  c.textContent = `${n}/${CHAT_MAX}`;
+  c.classList.toggle('full', n >= CHAT_MAX);
+}
+$('#chatInput').addEventListener('input', updateCount);
+
+// 귓속말: 상대를 정해 두면 입력한 말이 그 사람에게만 간다
+let whisperTo = null;
+function setWhisper(target) {
+  whisperTo = target;
+  $('#whisperChip').hidden = !target;
+  if (target) {
+    $('#whisperName').textContent = `🤫 ${target.nickname}님에게만`;
+    $('#chatInput').focus();
+  }
+}
+$('#whisperOff').addEventListener('click', () => setWhisper(null));
+
+// 지난 대화: 화면의 몇 줄은 금방 사라지므로, 이 공간에서 본 대화를 모아 둔다
+$('#historyBtn').addEventListener('click', () => {
+  const p = $('#historyPanel');
+  p.hidden = !p.hidden;
+  if (!p.hidden) $('#historyList').scrollTop = $('#historyList').scrollHeight;
+});
+$('#historyClose').addEventListener('click', () => { $('#historyPanel').hidden = true; });
+
+// 알바 부르기(홀·별실 어디서나): 위쪽 '알바' 표시를 누른다
+$('#counterBadge').addEventListener('click', (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  openMenu({ kind: 'counter', name: game?.counter.name ?? '알바', mode: game?.counter.mode ?? 'ALBA' }, r.left, r.bottom + 6);
+});
+$('#askPickBtn').addEventListener('click', () => { $('#orderModal').close(); net.alba('recommend'); });
 $('#cheersBtn').addEventListener('click', () => { unlockAudio(); net.cheers(); });
 
-$('#menuGrid').replaceChildren(...MENU.map((m) => {
+const menuButton = (m) => {
   const b = document.createElement('button');
   b.type = 'button';
   const icon = document.createElement('span');
@@ -385,7 +430,9 @@ $('#menuGrid').replaceChildren(...MENU.map((m) => {
   b.append(icon, m.name);
   b.addEventListener('click', () => { net.order(m.name); $('#orderModal').close(); });
   return b;
-}));
+};
+$('#drinkGrid').replaceChildren(...DRINK_MENU.map(menuButton));
+$('#menuGrid').replaceChildren(...MENU.map(menuButton));
 $('#orderBtn').addEventListener('click', () => $('#orderModal').showModal());
 $('#customOrderForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -407,6 +454,10 @@ $('#copyInviteBtn').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(url);
     toastText('초대 링크를 복사했어요! 친구에게 보내 주세요 📩');
+    logChat('', `🔗 복사된 초대 링크: ${url}`, 'system');
+    const btn = $('#copyInviteBtn');
+    btn.textContent = '✅ 복사됨';
+    setTimeout(() => { btn.textContent = '🔗 초대링크'; }, 2500);
   } catch {
     prompt('초대 링크', url);
   }
@@ -456,10 +507,23 @@ $('#createRoomForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const pw = $('#roomPw').value.trim();
   if (pw && !/^\d{4}$/.test(pw)) return toastText('비밀번호는 숫자 4자리예요.');
+  if (creating) return;
+  creatingRoom(true);
   net.createRoom($('#roomName').value.trim(), Number($('#roomCap').value), pw || null);
   $('#roomName').value = '';
   $('#roomPw').value = '';
 });
+// 방을 만들고 들어갈 때까지 버튼에 진행 중임을 보여 준다
+let creating = false;
+let creatingTimer = null;
+function creatingRoom(on) {
+  creating = on;
+  const btn = $('#createRoomBtn');
+  btn.disabled = on;
+  btn.textContent = on ? '⏳ 테이블 잡는 중…' : '테이블 만들기';
+  clearTimeout(creatingTimer);
+  if (on) creatingTimer = setTimeout(() => { creatingRoom(false); toastText('테이블을 잡지 못했어요. 다시 시도해 주세요.'); }, 12000);
+}
 
 // ---------------- 조작 버튼·채팅을 장면 폭에 맞추기
 function layoutHud({ left, width, viewport }) {
@@ -553,7 +617,10 @@ function openMenu(target, cx, cy) {
       item('🙌 하이파이브', () => net.act('highfive', target.id));
       item('👋 인사하기', () => net.act('wave', target.id));
       line();
+      item('🪑 합석하기', () => game.joinNear(target.id));
+      line();
       item('💬 말 걸기', () => mention(`${target.nickname}님,`));
+      item('🤫 귓속말', () => setWhisper({ id: target.id, nickname: target.nickname }));
       if (target.role === 'MASTER') item('🍢 주문하기', () => $('#orderModal').showModal());
       break;
     case 'self':
@@ -568,7 +635,8 @@ function openMenu(target, cx, cy) {
     case 'counter':
       title(target.name);
       item('🍢 주문하기', () => $('#orderModal').showModal());
-      if (target.mode === 'ALBA') item('💬 말 걸기', () => mention('알바님,'));
+      item('🎲 오늘의 추천', () => net.alba('recommend'));
+      item('💬 알바에게 말 걸기', () => net.alba('talk'));
       break;
     case 'door':
       title('별실');
@@ -600,6 +668,8 @@ document.addEventListener('keydown', (e) => {
   if ($('#game').hidden) return;
   if (e.key === 'Escape') {
     closeMenu();
+    $('#historyPanel').hidden = true;
+    if (document.activeElement === $('#chatInput') && !$('#chatInput').value) setWhisper(null);   // 빈 입력창에서 Esc: 귓속말 끝
     if (document.activeElement === $('#chatInput')) $('#chatInput').blur();
     return;
   }
@@ -632,19 +702,41 @@ function addOrder(o) {
 }
 
 // ---------------- 공용 UI
-function logChat(name, text, kind = '') {
-  const li = document.createElement('li');
-  if (kind) li.className = kind;
-  if (name) {
-    const b = document.createElement('b');
-    b.textContent = name;
-    li.append(b);
-  }
-  li.append(text);
+function logChat(name, text, kind = '', extra = null) {
+  const make = () => {
+    const li = document.createElement('li');
+    if (kind) li.className = kind;
+    if (name) {
+      const b = document.createElement('b');
+      b.textContent = name;
+      li.append(b);
+    }
+    li.append(text);
+    if (extra?.suggest) {          // 알바 추천: 바로 주문
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'log-action';
+      btn.textContent = `${extra.suggest} 주문`;
+      btn.addEventListener('click', () => { net?.order(extra.suggest); btn.disabled = true; });
+      li.append(btn);
+    }
+    return li;
+  };
+  const li = make();
   const log = $('#chatLog');
   log.append(li);
   while (log.children.length > 6) log.firstElementChild.remove();
-  setTimeout(() => li.remove(), 20000);
+  setTimeout(() => li.remove(), extra?.suggest ? 30000 : 20000);
+  // 기록 패널에는 계속 남는다
+  const list = $('#historyList');
+  const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 30;
+  const h = make();
+  const time = document.createElement('time');
+  time.textContent = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+  h.prepend(time);
+  list.append(h);
+  while (list.children.length > 300) list.firstElementChild.remove();
+  if (stick) list.scrollTop = list.scrollHeight;
 }
 
 let toastTimer = null;

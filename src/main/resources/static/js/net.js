@@ -197,6 +197,8 @@ class WsNet {
   order(dish) { this.#send({ op: 'order', dish }); }
   serve(orderId, comment) { this.#send({ op: 'master.serve', orderId, comment }); }
   act(kind, targetId) { this.#send({ op: 'act', kind, targetId }); }
+  whisper(targetId, text) { this.#send({ op: 'whisper', targetId, text }); }
+  alba(kind) { this.#send({ op: 'alba', kind }); }
   setProp(prop) { this.#send({ op: 'prop', prop }); }
 
   async createRoom(name, capacity, password) {

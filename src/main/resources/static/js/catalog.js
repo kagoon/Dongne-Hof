@@ -46,6 +46,12 @@ export const PALETTES = {
   outfitColor: ['#c0392b', '#e67e22', '#e8c547', '#3f8f5b', '#2f6f8f', '#34495e', '#8e5ea2', '#f2ece1', '#2b2b2b', '#d98aa0'],
 };
 
+export const DRINK_MENU = [
+  { name: '생맥주', emoji: '🍺' },
+  { name: '소주', emoji: '🍶' },
+  { name: '하이볼', emoji: '🥃' },
+];
+
 export const MENU = [
   { name: '골뱅이무침', emoji: '🐚' },
   { name: '노가리', emoji: '🐟' },

@@ -28,7 +28,16 @@ const MENU_ART = {
   오뎅탕: 'odeng', 어묵탕: 'odeng', 오뎅: 'odeng', 어묵: 'odeng',
   골뱅이무침: 'golbaengi', 골뱅이: 'golbaengi', 골뱅이소면: 'golbaengi',
   노가리: 'nogari',
+  생맥주: 'beer', 맥주: 'beer', 생맥: 'beer', 오백: 'beer',
+  소주: 'soju',
+  하이볼: 'highball',
 };
+const DRINK_ART = new Set(['beer', 'soju', 'highball']);
+const DRINK_DESCRIPTIONS = [
+  (n) => `${n}, 시원하게 준비했습니다.`,
+  (n) => `${n} 한 잔, 오늘 하루도 고생 많으셨어요.`,
+  (n) => `${n} 나왔습니다. 첫 모금이 제일 맛있죠.`,
+];
 
 /** @returns {{name:string, imageUrl:string, description:string, generator:string}} */
 export function generateDish(name) {
@@ -38,7 +47,7 @@ export function generateDish(name) {
   return {
     name,
     imageUrl: art ? `/assets/dishes/${art}.svg` : `/api/dishes/image?v=2&name=${encodeURIComponent(name)}`,
-    description: DESCRIPTIONS[h % DESCRIPTIONS.length](name),
+    description: (DRINK_ART.has(art) ? DRINK_DESCRIPTIONS : DESCRIPTIONS)[h % (DRINK_ART.has(art) ? DRINK_DESCRIPTIONS.length : DESCRIPTIONS.length)](name),
     generator: art ? 'menu-art' : 'placeholder',
   };
 }
@@ -92,6 +101,16 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 export const ALBA_NAME = '알바';
 
+const TODAY = [
+  ['계란말이', '방금 달걀이 들어와서 폭신하게 말아 드려요.'],
+  ['오뎅탕', '국물을 오래 우려서 오늘 유난히 깊어요.'],
+  ['골뱅이무침', '매콤새콤해서 생맥주랑 잘 맞습니다.'],
+  ['치킨', '기름을 새로 갈아서 바삭함이 다릅니다.'],
+  ['노가리', '가볍게 한 잔 하실 때 이만한 게 없죠.'],
+  ['감자튀김', '갓 튀겨서 소금만 살짝 뿌렸습니다.'],
+  ['하이볼', '레몬을 넉넉히 넣어 시원하게 말아 드려요.'],
+];
+
 export const alba = {
   greet: (nick) => pick([
     `어서 오세요, ${nick}님. 편한 자리에 앉으세요.`,
@@ -107,6 +126,23 @@ export const alba = {
     `${dish} 나왔습니다. ${desc}`,
     `주문하신 ${dish}입니다. ${desc}`,
   ]),
+  /** 손님이 말을 걸었을 때 */
+  talk: (nick) => pick([
+    `${nick}님, 오늘 하루는 어떠셨어요?`,
+    '혼자 오신 날은 천천히 드세요. 자리는 넉넉합니다.',
+    '저는 마감하고 먹는 계란말이가 제일 맛있더라고요.',
+    '비 오는 날에는 오뎅탕이 유난히 잘 나가요.',
+    '심심하시면 별실에 친구를 불러 보세요. 초대링크 하나면 됩니다.',
+    `${nick}님, 한 잔 더 필요하시면 불러 주세요.`,
+    '여기 단골들은 다 건배 소리가 커요. 🍻',
+    '오늘의 추천이 궁금하시면 물어봐 주세요.',
+  ]),
+  /** 오늘의 추천: 날짜(한국 시간)로 정해져서 하루 동안 같다 */
+  recommend: () => {
+    const day = Math.floor((Date.now() + 9 * 3600_000) / 86_400_000);
+    const [dish, why] = TODAY[day % TODAY.length];
+    return { dish, text: `오늘의 추천은 ${dish}입니다. ${why}` };
+  },
   reply: () => pick([
     '네, 부르셨어요? 주문은 🍢 버튼으로 하시면 됩니다.',
     '마스터는 잠시 자리를 비웠습니다. 필요한 게 있으면 말씀하세요.',

@@ -114,6 +114,8 @@ export class Space extends DurableObject {
         case 'move': return this.#move(ws, att, msg);
         case 'chat': return this.#chat(ws, att, msg);
         case 'cheers': return this.#cheers(att);
+        case 'whisper': return this.#whisper(ws, att, msg);
+        case 'alba': return this.#alba(att, msg);
         case 'act': return this.#act(att, msg);
         case 'prop': return this.#prop(ws, att, msg);
         case 'order': return await this.#order(ws, att, msg);
@@ -350,6 +352,30 @@ export class Space extends DurableObject {
     // 홀에서 "알바"를 부르면 대답(마스터가 없을 때만)
     if (this.metaCache.type === 'HALL' && text.includes('알바') && !this.#masterSocket()) {
       this.#broadcast('npc.say', { name: ALBA_NAME, text: alba.reply() });
+    }
+  }
+
+  /** 귓속말: 보낸 사람과 받는 사람에게만 간다(같은 공간에 있어야 한다) */
+  #whisper(ws, att, msg) {
+    const text = clean(msg.text, 80);
+    if (!text) return;
+    const to = typeof msg.targetId === 'string' ? this.#findSocket(msg.targetId) : null;
+    if (!to || to === ws) throw new VenueError('WHISPER_GONE');
+    if (!this.chatBuckets.take(att.id)) throw new VenueError('RATE_LIMITED');
+    const target = to.deserializeAttachment();
+    const data = { id: att.id, nickname: att.n, targetId: target.id, targetNickname: target.n, text };
+    this.#send(to, 'whisper', data);
+    this.#send(ws, 'whisper', data);
+  }
+
+  /** 알바 부르기: 말 걸기 / 오늘의 추천. 알바가 부른 손님 곁으로 온다(toId). */
+  #alba(att, msg) {
+    if (!this.actBuckets.take(att.id)) throw new VenueError('RATE_LIMITED');
+    if (msg.kind === 'recommend') {
+      const pick = alba.recommend();
+      this.#broadcast('npc.say', { name: ALBA_NAME, text: pick.text, toId: att.id, suggest: pick.dish });
+    } else {
+      this.#broadcast('npc.say', { name: ALBA_NAME, text: alba.talk(att.n), toId: att.id });
     }
   }
 
