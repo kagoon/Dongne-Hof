@@ -218,10 +218,7 @@ function standingTable(g, x, y, i = 0) {
   g.strokeStyle = '#6e4826'; g.lineWidth = 2; g.stroke();
   g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1.5;
   g.beginPath(); g.ellipse(x, top - 1, 30, 10, 0, Math.PI * 1.1, Math.PI * 1.7); g.stroke();
-  // 테이블마다 조금씩 다른 술상
-  if (i % 3 !== 1) mug(g, x - 16, top + 2);
-  if (i % 2 === 0) mug(g, x + 14, top - 2);
-  if (i % 3 !== 0) snack(g, x + (i % 2 ? -2 : 2), top + 6);
+  // 상판은 비워 둔다: 주문한 술과 안주만 올라간다
 }
 
 /** 별실의 긴 스탠딩 테이블 */
@@ -234,8 +231,6 @@ function longTable(g, x, y) {
   g.fillStyle = '#5a3a22'; g.beginPath(); g.roundRect(x - 100, top - 10, 200, 26, 8); g.fill();
   g.fillStyle = '#9a6a3c'; g.beginPath(); g.roundRect(x - 100, top - 14, 200, 24, 8); g.fill();
   g.strokeStyle = '#6e4826'; g.lineWidth = 2; g.stroke();
-  mug(g, x - 62, top + 2); mug(g, x + 8, top - 2); mug(g, x + 70, top + 3);
-  snack(g, x - 24, top + 1); snack(g, x + 40, top + 2);
 }
 
 /** 미닫이문. sign 색으로 별실(붉은색)과 나가는 문(남색)을 구분한다. */

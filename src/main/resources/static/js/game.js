@@ -85,7 +85,6 @@ export class Game {
       case 'player.leave':
         this.hooks.onPresence?.('leave', d.id, this.entities.get(d.id)?.nickname);
         this.entities.delete(d.id);
-        this.dishes = this.dishes.filter((x) => !(x.drink && x.ownerId === d.id));   // 술은 치우고, 안주는 테이블에 남긴다
         this.hooks.onRoster?.(this.#guestCount());
         return;
       case 'player.move': {
@@ -286,12 +285,11 @@ export class Game {
     const table = [...this.scene.tables].sort((p, q) => Math.hypot(p.x - e.x, p.y - e.y) - Math.hypot(q.x - e.x, q.y - e.y))[0];
     let x = e.x, y = e.y - 60;
     if (table) {
-      const reach = table.rx * 0.62;
-      x = table.x + Math.max(-reach, Math.min(reach, (e.x - table.x) * 0.6));
+      // 테이블 한가운데부터 놓고, 이미 놓인 것이 있으면 그 옆으로 번갈아 가며 채운다
       const others = this.dishes.filter((o) => o.table === table);
-      for (let i = 0; i < 6 && others.some((o) => Math.abs(o.x - x) < 30); i++) {   // 이미 놓인 접시 옆으로
-        x = table.x + ((x - table.x + 30 + reach) % (2 * reach)) - reach;
-      }
+      const step = Math.min(30, (table.rx * 1.3) / 2);
+      const slots = [0, -1, 1, -2, 2].map((k) => table.x + k * step);
+      x = slots.find((sx) => !others.some((o) => Math.abs(o.x - sx) < step - 4)) ?? table.x;
       y = table.y - TABLE_TOP - 4;
     }
     if (DRINKS.has(name) && ++e.drinks >= TIPSY_AFTER) { e.drinks = 0; e.tipsyUntil = now + TIPSY_MS; }
@@ -697,24 +695,24 @@ export class Game {
   }
 
   /**
-   * 술은 시킨 사람만 마신다. 안주는 같은 테이블에 선 사람들이 돌아가며 같이 먹는다(사람이 많을수록 빨리 줄어든다).
-   * 곁에 먹을 사람이 있을 때만 줄어들고, 다 먹으면 치운다.
+   * 테이블에 놓인 술과 안주는 그 테이블에 선 사람들이 돌아가며 같이 먹고 마신다(사람이 많을수록 빨리 줄어든다).
+   * 곁에 사람이 있을 때만 줄어들고, 다 먹으면 치운다.
    */
   #updateDishes(dt) {
     const now = performance.now();
     this.dishes = this.dishes.filter((d) => {
-      const owner = this.entities.get(d.ownerId);
-      if ((d.drink && !owner) || now - d.start > DISH_KEEP_MS) return false;
+      if (now - d.start > DISH_KEEP_MS) return false;
       if (now - d.start < DISH_ARRIVE_MS) return true;
       if (!d.landed) {
         d.landed = true;
         for (let k = 0; k < 12; k++) this.#spark(d.x, d.y, '#fff3c4');
       }
       const cx = d.table ? d.table.x : d.x, cy = d.table ? d.table.y : d.y;
-      const near = (e) => !e.moving && Math.hypot(e.x - cx, e.y - cy) <= (d.table ? TABLE_REACH : DISH_REACH);
+      const reach = d.table ? TABLE_REACH : DISH_REACH;
       // 모든 화면에서 같은 차례가 되도록 id 순으로 줄을 세운다
-      const eaters = d.drink ? (near(owner) ? [owner] : [])
-        : [...this.entities.values()].filter((e) => e.role !== 'MASTER' && near(e)).sort((p, q) => (p.id < q.id ? -1 : 1));
+      const eaters = [...this.entities.values()]
+        .filter((e) => e.role !== 'MASTER' && !e.moving && Math.hypot(e.x - cx, e.y - cy) <= reach)
+        .sort((p, q) => (p.id < q.id ? -1 : 1));
       if (!eaters.length) return true;
       d.eaten += dt * 1000 * Math.min(eaters.length, 4);
       const bite = Math.floor(d.eaten / BITE_EVERY_MS);

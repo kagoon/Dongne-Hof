@@ -227,6 +227,13 @@ function reloadWhenIdle() {
   location.reload();
 }
 setInterval(() => { if (net && !document.hidden) checkVersion(); }, 5 * 60_000);
+// 다른 창을 보다가 돌아왔을 때도 확인한다(새로 올린 그림·동작이 바로 보이게). 너무 잦지 않게 30초에 한 번까지만.
+let lastVersionCheck = 0;
+document.addEventListener('visibilitychange', () => {
+  if (!net || document.hidden || Date.now() - lastVersionCheck < 30_000) return;
+  lastVersionCheck = Date.now();
+  checkVersion();
+});
 
 function showBanner(text) {
   const b = $('#banner');
