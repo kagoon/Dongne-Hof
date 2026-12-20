@@ -23,6 +23,25 @@ export const GEOMETRY = {
   PRIVATE: { width: 640, height: 480, bounds: [50, 170, 590, 450], spawn: [320, 380, 120] },
 };
 
+// 걸어서 통과할 수 없는 테이블(타원). 프론트 js/render/scenes.js 의 배치와 같아야 한다.
+const HALL_TABLES = [[220, 430], [520, 470], [880, 440], [300, 660], [700, 650], [990, 640]];
+export const TABLES = {
+  HALL: HALL_TABLES.map(([x, y]) => ({ x, y: y + 4, rx: 48, ry: 24 })),
+  PRIVATE: [{ x: 320, y: 279, rx: 102, ry: 32 }],
+};
+
+/** 목적지가 테이블 안이면 가장자리 밖으로 밀어낸다(정상 클라이언트는 애초에 자리로 보낸다) */
+export function outsideTables(type, x, y) {
+  for (const t of TABLES[type]) {
+    const ux = (x - t.x) / t.rx, uy = (y - t.y) / t.ry;
+    const d = Math.hypot(ux, uy);
+    if (d >= 1) continue;
+    const a = d < 1e-3 ? Math.PI / 2 : Math.atan2(uy, ux);
+    return { x: t.x + Math.cos(a) * (t.rx + 4), y: t.y + Math.sin(a) * (t.ry + 4) };
+  }
+  return { x, y };
+}
+
 const MESSAGES = {
   INVALID_NICKNAME: '닉네임은 1~12자로 입력해 주세요.',
   INVALID_AVATAR: '선택할 수 없는 아바타 파츠예요.',

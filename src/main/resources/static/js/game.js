@@ -129,7 +129,7 @@ export class Game {
       id: p.id, nickname: p.nickname, avatar: p.avatar, role: p.role,
       x: p.x, y: p.y, tx: p.x, ty: p.y,
       dir: 'down', moving: false, t: Math.random() * 10,
-      bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, dish: null, flip: null,
+      bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, dish: null, flip: null, path: null,
     };
   }
 
@@ -293,17 +293,44 @@ export class Game {
     this.hooks.onContext?.(target, clientX, clientY);
   }
 
-  /** 바닥의 한 지점으로 걷기(경계는 서버가 다시 확인) */
+  /** 바닥의 한 지점으로 걷기(경계는 서버가 다시 확인). 테이블은 돌아가고, 테이블을 누르면 빈 자리에 앉는다. */
   walk(wx, wy) {
     const me = this.entities.get(this.selfId);
     if (!me) return;
     this.pendingAction = null;
     const [minX, minY, maxX, maxY] = this.space.bounds;
     const floorMinY = me.role === 'MASTER' && this.space.type === 'HALL' ? 232 : minY;
-    const tx = Math.max(minX, Math.min(maxX, wx));
-    const ty = Math.max(floorMinY, Math.min(maxY, wy));
-    this.#walkTo(me, tx, ty);
+    let tx = Math.max(minX, Math.min(maxX, wx));
+    let ty = Math.max(floorMinY, Math.min(maxY, wy));
+    const table = this.scene.tableAt(tx, ty);
+    if (table) ({ x: tx, y: ty } = this.#freeSeat(table, me, tx, ty));
+    this.#go(me, { x: tx, y: ty });
     this.#ripple(tx, ty);
+  }
+
+  /** 테이블 둘레에서 누른 곳과 가장 가까운 빈 자리 */
+  #freeSeat(table, me, x, y) {
+    const taken = (s) => [...this.entities.values()].some((e) => e !== me && Math.hypot(e.tx - s.x, e.ty - s.y) < 16);
+    const [minX, minY, maxX, maxY] = this.space.bounds;
+    const seats = table.seats
+      .filter((s) => s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY && !taken(s))
+      .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+    if (seats.length) return seats[0];
+    // 만석이면 테이블 가장자리 바로 밖에 선다
+    const a = Math.atan2((y - table.y) / table.ry, (x - table.x) / table.rx);
+    return { x: table.x + Math.cos(a) * (table.rx + 10), y: table.y + Math.sin(a) * (table.ry + 10) };
+  }
+
+  /** 길을 잡고 첫 구간부터 걷는다. 다음 구간은 #update 가 도착할 때마다 이어 준다. */
+  #go(me, dest) {
+    const [minX, minY, maxX, maxY] = this.space.bounds;
+    const floorMinY = me.role === 'MASTER' && this.space.type === 'HALL' ? 232 : minY;
+    const path = this.scene.route({ x: me.x, y: me.y }, dest).map((p) => (
+      { x: Math.max(minX, Math.min(maxX, p.x)), y: Math.max(floorMinY, Math.min(maxY, p.y)) }
+    ));
+    const first = path.shift();
+    me.path = path;
+    this.#walkTo(me, first.x, first.y);
   }
 
   goDoor() {
@@ -325,7 +352,7 @@ export class Game {
       return;
     }
     this.pendingAction = action;
-    this.#walkTo(me, spot.x, spot.y);
+    this.#go(me, spot);
     this.#ripple(spot.x, spot.y);
   }
 
@@ -389,7 +416,19 @@ export class Game {
     }
     this.npc.t += dt;
     const me = this.entities.get(this.selfId);
-    if (me && this.pendingAction && !me.moving) {
+    if (me && !me.moving) {
+      if (me.path?.length) {                 // 경유점 도착 → 다음 구간
+        const next = me.path.shift();
+        this.#walkTo(me, next.x, next.y);
+      } else if (!me.seatChecked) {          // 자리에 도착하면 테이블 쪽을 본다
+        me.seatChecked = true;
+        const t = this.scene.tableAt(me.x, me.y, 34);
+        if (t && Math.abs(t.x - me.x) > 8) me.flip = t.x < me.x;
+      }
+    } else if (me) {
+      me.seatChecked = false;
+    }
+    if (me && this.pendingAction && !me.moving && !me.path?.length) {
       const action = this.pendingAction;
       this.pendingAction = null;
       this.#fire(action);
@@ -433,8 +472,11 @@ export class Game {
     const behind = list.filter((e) => e.y < COUNTER_LINE_Y && this.space.type === 'HALL');
     const front = list.filter((e) => !(e.y < COUNTER_LINE_Y && this.space.type === 'HALL'));
     behind.forEach((e) => this.#drawEntity(e, now));
+    // 테이블 상판을 캐릭터와 섞어 y 순서로 그린다 → 뒤쪽 자리에 앉은 사람은 상판에 다리가 가려진다
+    const tables = this.scene.tables.map((t) => ({ table: t, y: t.y }));
+    const layered = [...front, ...tables].sort((a, b) => a.y - b.y);
     this.scene.drawForeground(ctx);
-    front.forEach((e) => this.#drawEntity(e, now));
+    layered.forEach((o) => (o.table ? this.scene.drawTable(ctx, o.table) : this.#drawEntity(o, now)));
 
     for (const p of this.particles) {
       if (p.ripple) {

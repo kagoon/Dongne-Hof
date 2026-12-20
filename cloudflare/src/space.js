@@ -9,7 +9,7 @@
 // 전송:   이 공간에 연결된 소켓에만 보낸다. 방을 나간 사람은 소켓이 닫혔으므로 엿들을 수 없다.
 import { DurableObject } from 'cloudflare:workers';
 import {
-  ACTS, Buckets, GEOMETRY, HALL_ID, PROPS, RULES, VenueError, b64url, clamp, clean, dishKey, errorView,
+  ACTS, Buckets, GEOMETRY, HALL_ID, PROPS, RULES, outsideTables, VenueError, b64url, clamp, clean, dishKey, errorView,
   randomId, sha256, timingSafeEqual, verifyToken,
 } from './util.js';
 import { ALBA_NAME, alba, generateDish } from './dish.js';
@@ -322,8 +322,9 @@ export class Space extends DurableObject {
     const [minX, minY, maxX, maxY] = geo.bounds;
     const floorMinY = att.r === 'MASTER' && type === 'HALL' ? geo.counterMinY : minY;
     const from = { x: att.x, y: att.y };
-    att.x = Math.round(clamp(msg.x, minX, maxX));
-    att.y = Math.round(clamp(msg.y, floorMinY, maxY));
+    const free = outsideTables(type, clamp(msg.x, minX, maxX), clamp(msg.y, floorMinY, maxY));
+    att.x = Math.round(clamp(free.x, minX, maxX));
+    att.y = Math.round(clamp(free.y, floorMinY, maxY));
     ws.serializeAttachment(att);
     this.#broadcast('player.move', { id: att.id, fromX: from.x, fromY: from.y, x: att.x, y: att.y });
   }

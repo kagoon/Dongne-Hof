@@ -136,6 +136,10 @@ await test('별실 안에서만 채팅·건배가 공유되고, 주문은 알바
   hall.ws.send(JSON.stringify({ op: 'move', x: -500, y: 99999 }));
   const mv = await waitFor(hall.events, 'player.move');
   assert.deepEqual([mv.x, mv.y], [40, 770]);
+  hall.events.length = 0;
+  hall.ws.send(JSON.stringify({ op: 'move', x: 520, y: 474 }));   // 테이블 한가운데
+  const onTable = await waitFor(hall.events, 'player.move');
+  assert.ok(((onTable.x - 520) / 48) ** 2 + ((onTable.y - 474) / 24) ** 2 >= 1, '테이블 위에는 설 수 없음');
   const svg = await fetch(BASE + served.dish.imageUrl);
   assert.equal(svg.headers.get('content-type'), 'image/svg+xml');
   assert.match(served.dish.imageUrl, /^\/api\/dishes\/image\?v=2/, '메뉴판에 없는 안주는 생성 그림');
