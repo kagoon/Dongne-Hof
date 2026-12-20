@@ -1,0 +1,7 @@
+{"face":"right","sheets":[
+ ["1_breathe_look.png",[["breathe",6],["look",6]]],
+ ["2_blink_walk.png",[["blink",4],["walk",8]]],
+ ["3_cheers_laugh.png",[["cheers",4],["laugh",8]]],
+ ["4_drink.png",[["drink",12]]],
+ ["5_doze.png",[["doze",12]]],
+ ["6_stagger.png",[["stagger",12]]]]}

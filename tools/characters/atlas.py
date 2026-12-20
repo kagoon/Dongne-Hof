@@ -31,7 +31,9 @@ for i in active['masters']: frames[i]['face']='right'
 for cid,w in walk.items():
     if w.get('standFace'): frames[cid]['face']=w['standFace']   # 걷기 컷을 서 있는 그림으로 쓰는 캐릭터
 atlas.save('characters.webp',quality=92,method=6); atlas.save('characters.png')
-json.dump({'image':'characters.webp','scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'frames':frames},open('characters.json','w'),separators=(',',':'))
+# 모션 아틀라스(cut_motion.py 가 만든 motions_<id>.json)가 있는 캐릭터: 게임이 들어온 캐릭터 것만 따로 불러온다
+motions=[i for i in ids if os.path.exists(f'motions_{i}.json')]
+json.dump({'image':'characters.webp','scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'motions':motions,'frames':frames},open('characters.json','w'),separators=(',',':'))
 # 확인용: 어두운 바닥 위에 올려 본다
 sheet=Image.new('RGBA',(W,H),(90,59,38,255)); sheet.alpha_composite(atlas); sheet.convert('RGB').save('/tmp/chars_check.png')
 import os; print(W,H, os.path.getsize('characters.webp')//1024,'KB webp', os.path.getsize('characters.png')//1024,'KB png')
