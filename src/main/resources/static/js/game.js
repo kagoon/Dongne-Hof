@@ -127,7 +127,7 @@ export class Game {
       id: p.id, nickname: p.nickname, avatar: p.avatar, role: p.role,
       x: p.x, y: p.y, tx: p.x, ty: p.y,
       dir: 'down', moving: false, t: Math.random() * 10,
-      bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, dish: null, flip: false,
+      bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, dish: null, flip: null,
     };
   }
 
@@ -375,6 +375,7 @@ export class Game {
         e.x += (dx / dist) * step;
         e.y += (dy / dist) * step;
         e.dir = dirFromDelta(dx, dy, e.dir);
+        if (Math.abs(dx) > 4) e.flip = dx < 0;     // 위아래로 걸을 때도 가는 쪽(좌우)을 본다
         e.moving = true;
       } else {
         e.x = e.tx; e.y = e.ty;
@@ -467,7 +468,7 @@ export class Game {
       dir = ['down', 'left', 'up', 'right'][Math.floor(e.t * 5) % 4];
       y -= Math.abs(Math.sin(e.t * 10)) * 7;
     }
-    if (e.dir === 'left') e.flip = true; else if (e.dir === 'right') e.flip = false;
+    if (!e.moving) { if (e.dir === 'left') e.flip = true; else if (e.dir === 'right') e.flip = false; }
     // 통짜 그림은 건배 동작을 시작 시점부터의 시간으로 재생한다
     const t = anim === 'cheers' && e.avatar.sprite ? (now - (e.cheersUntil - CHEERS_MS)) / 1000 : e.t;
     const flip = e.danceUntil > now && !e.moving ? Math.floor(e.t * 5) % 2 === 0 : e.flip;

@@ -1,8 +1,10 @@
 // 통짜 캐릭터 그림(아틀라스) 렌더러.
 //
-// 캐릭터마다 정면 그림 한 장뿐이라, 방향은 좌우 반전으로, 움직임은 통통 튀기·기울이기로 표현한다.
+// 캐릭터마다 그림 한 장뿐이라, 방향은 좌우 반전으로, 움직임은 통통 튀기·기울이기로 표현한다.
+// 그림이 원래 보는 방향(faces, 프레임별 face)을 알아야 가는 쪽을 보게 뒤집을 수 있다.
 // 아틀라스: /assets/characters/characters.webp + characters.json
-//   { scale, guests:[id], masters:[id], staff:[id], frames:{ id:{x,y,w,h,ax} } }   ax = 발 중심의 x(프레임 안)
+//   { scale, faces:'left', guests:[id], masters:[id], staff:[id], frames:{ id:{x,y,w,h,ax,face?} } }
+//   ax = 발 중심의 x(프레임 안), faces/face = 그림이 원래 보는 방향
 // 캐릭터를 추가하려면 그림을 잘라 아틀라스에 넣고 json 에 등록하면 된다(서버 화이트리스트도 함께).
 
 export class CharacterSource {
@@ -46,20 +48,25 @@ export class CharacterSource {
 
   /**
    * 발밑 (0,0) 기준으로 그린다.
-   * @param {{anim:'idle'|'walk'|'cheers', t:number, flip?:boolean}} pose
+   * @param {{anim:'idle'|'walk'|'cheers', t:number, flip?:boolean|null}} pose
+   *        flip: true = 왼쪽을 본다, false = 오른쪽을 본다, null/undefined = 그림 그대로
    */
   draw(ctx, id, pose) {
     const f = this.meta.frames[id];
     if (!f) return false;
     const s = this.meta.scale;
+    const artLeft = (f.face ?? this.meta.faces ?? 'left') === 'left';
+    const lookLeft = pose.flip == null ? artLeft : pose.flip;
+    const mirrored = lookLeft !== artLeft;
+    const fwd = lookLeft ? -1 : 1;                          // 화면에서 앞쪽(+1 = 오른쪽)
     let lift = 0, tilt = 0, sx = 1, sy = 1;
     if (pose.anim === 'walk') {
-      lift = Math.abs(Math.sin(pose.t * 9)) * 5;            // 통통 튀며 걷기
-      tilt = Math.sin(pose.t * 9) * 0.05;
+      lift = Math.abs(Math.sin(pose.t * 9)) * 4;            // 통통 튀며 걷기
+      tilt = fwd * 0.07 + Math.sin(pose.t * 9) * 0.03;      // 가는 쪽으로 몸을 기울인다
     } else if (pose.anim === 'cheers') {
       const k = Math.min(1, pose.t * 5);
       lift = Math.sin(k * Math.PI) * 9;                     // 폴짝
-      tilt = (pose.flip ? 1 : -1) * 0.14 * k;               // 잔 든 쪽으로 기울이기
+      tilt = fwd * 0.12 * k;                                // 앞으로 잔을 내밀듯 기울이기
     } else {
       sy = 1 + Math.sin(pose.t * 2.4) * 0.012;              // 숨쉬기
       sx = 1 - Math.sin(pose.t * 2.4) * 0.006;
@@ -68,7 +75,7 @@ export class CharacterSource {
     ctx.translate(0, -lift);
     ctx.rotate(tilt);
     ctx.scale(sx * s, sy * s);
-    if (pose.flip) ctx.drawImage(this.flipped, this.image.width - f.x - f.w, f.y, f.w, f.h, -(f.w - f.ax), -f.h + 3, f.w, f.h);
+    if (mirrored) ctx.drawImage(this.flipped, this.image.width - f.x - f.w, f.y, f.w, f.h, -(f.w - f.ax), -f.h + 3, f.w, f.h);
     else ctx.drawImage(this.image, f.x, f.y, f.w, f.h, -f.ax, -f.h + 3, f.w, f.h);
     ctx.restore();
     return true;
