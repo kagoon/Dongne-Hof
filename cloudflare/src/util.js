@@ -47,6 +47,7 @@ const MESSAGES = {
   INVALID_AVATAR: '선택할 수 없는 아바타 파츠예요.',
   HALL_FULL: '홀이 꽉 찼어요. 잠시 후 다시 들러 주세요.',
   WHISPER_GONE: '그분은 지금 이 자리에 없어요.',
+  CHARACTER_RETIRED: '고르신 캐릭터가 지금은 쉬는 중이에요. 다른 캐릭터로 다시 들어와 주세요.',
   CHARACTER_TAKEN: '방금 다른 손님이 그 캐릭터로 들어왔어요. 다른 캐릭터를 골라 주세요.',
   ROOM_FULL: '이 테이블은 자리가 다 찼어요.',
   ROOM_NOT_FOUND: '방을 찾을 수 없어요. 이미 문을 닫았을 수도 있어요.',
@@ -99,7 +100,7 @@ export const PROPS = new Set(['beer', 'soju', 'highball', 'plate', 'none']);
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 // 고를 수 있는 캐릭터는 아틀라스 목록을 그대로 따른다 → 그림을 추가하고 아틀라스만 다시 만들면 서버도 함께 바뀐다.
-const GUEST_SPRITES = new Set(characters.guests);
+export const GUEST_SPRITES = new Set(characters.guests);
 const MASTER_SPRITES = new Set(characters.masters);
 
 /** 마스터 전용 캐릭터. 고르지 않았거나 엉뚱한 값이면 첫 번째 */

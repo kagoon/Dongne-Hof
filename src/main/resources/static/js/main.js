@@ -297,9 +297,11 @@ function startGame(res, invite = null, resumed = false) {
       requestAnimationFrame(previewLoop);
       return;
     }
-    if (info === 'CHARACTER_TAKEN') clearSession();   // 같은 캐릭터로는 돌아갈 수 없으니 입장 화면에서 다시 고른다
+    if (info === 'CHARACTER_TAKEN' || info === 'CHARACTER_RETIRED') clearSession();   // 같은 캐릭터로는 돌아갈 수 없으니 입장 화면에서 다시 고른다
     $('#disconnectText').textContent = info === 'replaced'
       ? '다른 탭에서 같은 자리로 접속했어요.'
+      : info === 'CHARACTER_RETIRED'
+        ? '쓰시던 캐릭터가 지금은 쉬는 중이에요. 다른 캐릭터로 다시 들어와 주세요.'
       : info === 'CHARACTER_TAKEN'
         ? '자리를 비운 사이 다른 손님이 같은 캐릭터로 들어왔어요. 다른 캐릭터로 다시 들어와 주세요.'
         : '잠깐 자리를 비우셨나 봐요. 다시 들어오시겠어요?';

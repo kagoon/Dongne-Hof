@@ -9,7 +9,7 @@
 // 전송:   이 공간에 연결된 소켓에만 보낸다. 방을 나간 사람은 소켓이 닫혔으므로 엿들을 수 없다.
 import { DurableObject } from 'cloudflare:workers';
 import {
-  ACTS, Buckets, GEOMETRY, HALL_ID, PROPS, RULES, outsideTables, VenueError, b64url, clamp, clean, dishKey, errorView,
+  ACTS, Buckets, GEOMETRY, GUEST_SPRITES, HALL_ID, PROPS, RULES, outsideTables, VenueError, b64url, clamp, clean, dishKey, errorView,
   randomId, sha256, timingSafeEqual, verifyToken,
 } from './util.js';
 import { ALBA_NAME, alba, generateDish } from './dish.js';
@@ -211,6 +211,8 @@ export class Space extends DurableObject {
     const roomCounter = meta.type === 'PRIVATE' ? await this.#hallCounterView() : null;
     // 캐릭터 중복 방지: 가게 전체 명부(Lobby)에 이 공간에 들어왔다고 올린다
     const sprite = !isMaster ? claims.a.sprite : null;
+    // 명단에서 빠진 캐릭터로 받은 입장권은 더 받지 않는다(캐릭터를 내린 뒤에도 예전 접속이 남아 있지 않게)
+    if (sprite && !GUEST_SPRITES.has(sprite)) throw new VenueError('CHARACTER_RETIRED');
     if (sprite) {
       if (!this.#findSocket(claims.id) && this.#guestCount() >= meta.capacity) {
         throw new VenueError(meta.type === 'HALL' ? 'HALL_FULL' : 'ROOM_FULL');   // 만석이면 명부에 올리지 않는다
