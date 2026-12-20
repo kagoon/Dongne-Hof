@@ -40,7 +40,7 @@ public class MasterAuthService {
         String secret = props.masterSecret();
         if (secret == null || secret.isBlank()) {
             this.secretDigest = null;
-            log.warn("donghof.master-secret 미설정: 마스터 입장 비활성. 알바 AI 서아가 상시 근무합니다.");
+            log.warn("donghof.master-secret 미설정: 마스터 입장 비활성. 알바가 상시 근무합니다.");
         } else {
             if (secret.length() < 12) {
                 log.warn("마스터 비밀값이 짧습니다(12자 이상 권장).");

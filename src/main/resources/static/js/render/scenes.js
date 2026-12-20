@@ -160,7 +160,7 @@ function drawHall(g, s) {
   g.fillText('深 夜 食 堂 · 동 네 호 프', 600, 132);
   // 바닥
   floorBoards(g, 0, 200, W, H - 200, WOOD);
-  // 카운터 뒤 바닥(마스터/서아 서는 자리)
+  // 카운터 뒤 바닥(마스터/알바 서는 자리)
   g.fillStyle = '#3a2618'; g.fillRect(250, 200, 700, 40);
   // 카운터 스툴
   for (let i = 0; i < 7; i++) {

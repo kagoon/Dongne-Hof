@@ -1,7 +1,7 @@
 // 실시간 씬: 엔티티 보간, 입력, 말풍선, 건배 이펙트, 요리 서빙 표시.
 import { dirFromDelta } from './render/avatarRenderer.js';
 import { Scene } from './render/scenes.js';
-import { SEOA_AVATAR } from './catalog.js';
+import { ALBA_AVATAR } from './catalog.js';
 import { clink, pop } from './sound.js';
 
 const WALK_SPEED = 170;          // 월드 단위/초
@@ -21,8 +21,8 @@ export class Game {
     this.scene = null;
     this.entities = new Map();
     this.particles = [];
-    this.counter = { mode: 'ALBA', name: '알바 서아' };
-    this.npc = this.#makeEntity({ id: '__npc', nickname: '알바 서아', avatar: SEOA_AVATAR, role: 'NPC', x: 600, y: 236 });
+    this.counter = { mode: 'ALBA', name: '알바' };
+    this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', x: 600, y: 236 });
     this.dishImages = new Map();
     this.cam = { x: 0, y: 0, scale: 1 };
     this.dpr = 1;
@@ -333,12 +333,12 @@ export class Game {
   #drawLabels(e, now) {
     const { ctx } = this;
     const isMe = e.id === this.selfId;
-    const tag = e.role === 'MASTER' ? '🍶 ' : e.role === 'NPC' ? '🙋 ' : '';
+    const tag = e.role === 'MASTER' ? '🍶 ' : e.role === 'NPC' ? '🧑‍🍳 ' : '';
     ctx.font = '600 11px "Noto Sans KR", sans-serif';
     ctx.textAlign = 'center';
     const label = tag + e.nickname;
     const w = ctx.measureText(label).width + 10;
-    ctx.fillStyle = isMe ? 'rgba(255,190,90,0.92)' : e.role === 'NPC' ? 'rgba(255,140,170,0.9)' : 'rgba(20,12,20,0.7)';
+    ctx.fillStyle = isMe ? 'rgba(255,190,90,0.92)' : e.role === 'NPC' ? 'rgba(150,200,170,0.92)' : 'rgba(20,12,20,0.7)';
     ctx.beginPath(); ctx.roundRect(e.x - w / 2, e.y + 6, w, 16, 8); ctx.fill();
     ctx.fillStyle = isMe || e.role === 'NPC' ? '#2a1408' : '#fff4e2';
     ctx.fillText(label, e.x, e.y + 18);

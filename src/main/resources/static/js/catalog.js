@@ -53,9 +53,9 @@ export const MENU = [
   { name: '감자튀김', emoji: '🍟' },
 ];
 
-/** 알바 AI 서아의 고정 아바타(서버엔 보내지 않음) */
-export const SEOA_AVATAR = {
-  body: 'female', hair: 'ponytail', hairColor: '#6b4426',
+/** 마스터 부재 시 카운터를 지키는 알바의 고정 아바타(서버엔 보내지 않음) */
+export const ALBA_AVATAR = {
+  body: 'male', hair: 'dandy', hairColor: '#1f1a17',
   outfit: 'apron', outfitColor: '#f2ece1', prop: 'none',
 };
 

@@ -33,7 +33,7 @@ aws cloudformation describe-stacks --region $REGION --stack-name donghof --query
 ```bash
 aws ssm put-parameter --region $REGION --name /donghof/master-secret --type SecureString --value '충분히-긴-비밀값'
 ```
-없으면 마스터 입장이 꺼지고 알바 서아가 상시 근무합니다. 바꾼 뒤에는 재배포(또는 `systemctl restart donghof`)가 필요합니다.
+없으면 마스터 입장이 꺼지고 알바가 상시 근무합니다. 바꾼 뒤에는 재배포(또는 `systemctl restart donghof`)가 필요합니다.
 
 ## 3. GitHub 저장소 변수 (Settings → Secrets and variables → Actions → Variables)
 

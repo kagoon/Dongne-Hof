@@ -17,7 +17,7 @@
 
 ```bash
 # JDK 17+ / Gradle 8.x (IntelliJ에서 build.gradle 열기 → Gradle 프로젝트로 import 해도 됩니다)
-gradle bootRun                                   # 마스터 입장 비활성, 알바 서아 상시 근무
+gradle bootRun                                   # 마스터 입장 비활성, 알바 상시 근무
 DONGHOF_MASTER_SECRET='충분히-긴-비밀값' gradle bootRun   # 마스터 입장 활성
 ```
 
@@ -35,7 +35,7 @@ DONGHOF_MASTER_SECRET='충분히-긴-비밀값' gradle bootRun   # 마스터 입
 io.donghof
 ├─ core/      순수 Java 도메인 (Spring 의존 0) ─ 단위 테스트 대상
 │   Player, Avatar, AvatarCatalog, Room(홀/별실), VenueState(가게 전체 상태),
-│   MasterSession(마스터↔서아), DishCache, TokenBucket, PasswordHasher, TextSanitizer
+│   MasterSession(마스터↔알바), DishCache, TokenBucket, PasswordHasher, TextSanitizer
 ├─ config/    WebSocketConfig(STOMP), AppConfig(빈·스레드풀), DonghofProperties
 ├─ ws/        StompAuthInterceptor, StompEventListener, GameMessageController, Commands, ServerEvent
 ├─ service/   Broadcaster, SpaceService, CounterService, DishService, MasterAuthService, VenueSweeper
@@ -81,10 +81,10 @@ static/
 이동 목표는 서버가 공간 경계로 클램프해 확정 좌표를 브로드캐스트(장애물 판정은 클라이언트).
 플레이어별 토큰 버킷: 이동 8/s, 채팅 1/s(버스트 4), 주문·방 생성 0.2/s(버스트 3), 건배 쿨다운 3초. 메시지 크기 8KB 제한.
 
-### 6. 카운터: 마스터 ↔ 알바 서아
+### 6. 카운터: 마스터 ↔ 알바
 - 마스터 로그인: 환경변수 비밀값과 SHA-256 다이제스트를 `MessageDigest.isEqual` 로 비교(타이밍 공격 방지), IP당 분당 5회. 비밀값이 없으면 마스터 입장 자체가 꺼집니다.
-- 마스터 연결이 끊겨도 15초 유예 후 서아로 전환(새로고침 깜빡임 방지). 그 사이 쌓인 주문은 서아가 이어받습니다.
-- 마스터 모드: 주문이 마스터 주문서로 → 마스터가 멘트를 붙여 서빙. 알바 모드: 서아가 즉시 접수·서빙.
+- 마스터 연결이 끊겨도 15초 유예 후 알바로 전환(새로고침 깜빡임 방지). 그 사이 쌓인 주문은 알바가 이어받습니다.
+- 마스터 모드: 주문이 마스터 주문서로 → 마스터가 멘트를 붙여 서빙. 알바 모드: 알바가 즉시 접수·서빙.
 
 ### 7. AI 요리 + 캐싱
 `DishService`: 메뉴명 정규화(공백·구두점 제거, NFC, 소문자) → 캐시 키 → 적중 시 즉시, 미스 시 **single-flight**
@@ -95,7 +95,7 @@ static/
 
 | 무엇 | 인터페이스 | 할 일 |
 |---|---|---|
-| 알바 서아 LLM | `ai.AlbaAiClient` | LLM 구현체 추가 후 `@Primary`. 손님 입력은 데이터로 감싸 프롬프트 인젝션 차단, 2~3초 타임아웃, 실패 시 `ScriptedAlbaAi` 폴백 |
+| 알바 LLM | `ai.AlbaAiClient` | LLM 구현체 추가 후 `@Primary`. 손님 입력은 데이터로 감싸 프롬프트 인젝션 차단, 2~3초 타임아웃, 실패 시 `ScriptedAlbaAi` 폴백 |
 | 요리 이미지 AI | `ai.DishGenerator` | 이미지 API → S3 업로드 → CDN URL 반환. 메뉴명 금칙어/안전 필터 추가 |
 | 요리 캐시 영속화 | `ai.DishRepository` | JPA 엔티티 구현(build.gradle 주석 해제) |
 | 캐릭터 그림 | `static/assets/sprites/manifest.json` | PNG 시트 등록만 하면 해당 파츠 자동 교체 |

@@ -5,27 +5,25 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** 활기찬 소녀풍 알바 '서아'의 대본 버전. LLM 연결 전까지 이걸로 영업한다. */
+/** 알바의 대본 버전. LLM 연결 전까지 이걸로 영업한다. */
 @Component
 public class ScriptedAlbaAi implements AlbaAiClient {
 
     private static final List<String> GREETS = List.of(
-            "어서오세요~! %s님, 동네호프 알바 서아예요! 오늘도 한 잔 하러 오셨어요? 🍺",
-            "%s님 오셨다~! 빈자리 아무 데나 편하게 앉으세요!",
-            "와 %s님! 오늘 하루도 고생 많으셨어요. 시원한 거 한 잔 어때요?");
+            "어서 오세요, %s님. 편한 자리에 앉으세요.",
+            "%s님 오셨네요. 주문은 🍢 버튼으로 하시면 됩니다.",
+            "어서 오세요, %s님. 오늘도 수고 많으셨습니다.");
     private static final List<String> ORDERS = List.of(
-            "%s 하나요~! 주방에 바로 넣을게요!",
-            "오, %s! 좋은 선택이에요. 금방 갖다 드릴게요~",
-            "%s 주문 들어갑니다~! 잠시만요!");
+            "%s 하나, 주문 받았습니다.",
+            "%s 바로 준비하겠습니다.",
+            "네, %s 주문 넣었습니다.");
     private static final List<String> SERVES = List.of(
-            "짜잔~ %s 나왔어요! %s",
-            "%s 대령이요~! %s",
-            "기다리셨죠? %s예요! %s");
+            "%s 나왔습니다. %s",
+            "주문하신 %s입니다. %s");
     private static final List<String> REPLIES = List.of(
-            "네~ 부르셨어요? 주문은 🍢 버튼으로 하시면 돼요!",
-            "헤헤, 마스터는 오늘 잠깐 자리 비웠어요. 제가 잘 지키고 있을게요!",
-            "건배 버튼 누르면 다 같이 짠~ 할 수 있어요! 🍻",
-            "%s님 오늘 기분 좋아 보이세요~!");
+            "네, 부르셨어요? 주문은 🍢 버튼으로 하시면 됩니다.",
+            "마스터는 잠시 자리를 비웠습니다. 필요한 게 있으면 말씀하세요.",
+            "건배 버튼을 누르면 다 같이 잔을 들 수 있습니다. 🍻");
 
     @Override
     public String greet(String nickname) {

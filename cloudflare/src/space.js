@@ -151,14 +151,14 @@ export class Space extends DurableObject {
     }
     if (!meta) return;
 
-    // 2) 홀: 마스터가 유예 시간 안에 돌아오지 않으면 알바 서아로 전환
+    // 2) 홀: 마스터가 유예 시간 안에 돌아오지 않으면 알바로 전환
     if (meta.type === 'HALL') {
       const counter = await this.ctx.storage.get('counter');
       if (counter?.detachAt) {
         if (counter.detachAt <= now && !this.#masterSocket()) {
           await this.ctx.storage.delete('counter');
           this.#broadcast('counter', { mode: 'ALBA', name: ALBA_NAME });
-          this.#broadcast('npc.say', { name: ALBA_NAME, text: '마스터는 잠깐 퇴근! 지금부터 서아가 카운터 지킬게요~ ✨' });
+          this.#broadcast('npc.say', { name: ALBA_NAME, text: '마스터가 자리를 비웠습니다. 지금부터 주문은 제가 받겠습니다.' });
           await this.#drainOrdersToAlba();
         } else if (counter.detachAt > now) {
           next = Math.min(next, counter.detachAt);
@@ -228,7 +228,7 @@ export class Space extends DurableObject {
       await this.ctx.storage.put('counter', { masterId: att.id, nickname: att.n });
       if (wasAlba) {
         this.#broadcast('counter', await this.#counterView());
-        this.#broadcast('npc.say', { name: ALBA_NAME, text: '앗, 마스터 오셨다! 저는 주방 정리하러 가볼게요~ 👋' }, ws);
+        this.#broadcast('npc.say', { name: ALBA_NAME, text: '마스터가 오셨습니다. 저는 주방으로 들어가겠습니다.' }, ws);
       }
     }
     this.#send(ws, 'snapshot', {
@@ -292,7 +292,7 @@ export class Space extends DurableObject {
         await this.#schedule(Date.now() + RULES.emptyRoomTtlMs);
       }
     } else if (att.r === 'MASTER') {
-      // 바로 서아로 넘기지 않고 유예를 둔다(새로고침 깜빡임 방지)
+      // 바로 알바로 넘기지 않고 유예를 둔다(새로고침 깜빡임 방지)
       const counter = await this.ctx.storage.get('counter');
       if (counter?.masterId === att.id) {
         const detachAt = Date.now() + RULES.masterGraceMs;
@@ -323,9 +323,9 @@ export class Space extends DurableObject {
     if (!text) return;
     if (!this.chatBuckets.take(att.id)) throw new VenueError('RATE_LIMITED');
     this.#broadcast('chat', { id: att.id, nickname: att.n, text });
-    // 홀에서 "서아"를 부르면 대답(마스터가 없을 때만)
-    if (this.metaCache.type === 'HALL' && text.includes('서아') && !this.#masterSocket()) {
-      this.#broadcast('npc.say', { name: ALBA_NAME, text: alba.reply(att.n) });
+    // 홀에서 "알바"를 부르면 대답(마스터가 없을 때만)
+    if (this.metaCache.type === 'HALL' && text.includes('알바') && !this.#masterSocket()) {
+      this.#broadcast('npc.say', { name: ALBA_NAME, text: alba.reply() });
     }
   }
 
@@ -351,12 +351,12 @@ export class Space extends DurableObject {
       this.#send(ws, 'order.ack', { orderId: order.orderId, dish, message: '마스터가 주문을 확인하고 있어요.' });
       return;
     }
-    this.#send(ws, 'order.ack', { orderId: order.orderId, dish, message: '서아가 주문을 받았어요.' });
+    this.#send(ws, 'order.ack', { orderId: order.orderId, dish, message: '알바가 주문을 받았어요.' });
     this.#broadcast('npc.say', { name: ALBA_NAME, text: alba.takeOrder(dish) });
     this.#broadcast('dish.served', servedPayload(order, result.dish, ALBA_NAME, alba.serve(result.dish.name, result.dish.description)));
   }
 
-  /** 홀(카운터)에서 실행: 마스터가 있으면 주문서로, 없으면 서아가 바로 요리 */
+  /** 홀(카운터)에서 실행: 마스터가 있으면 주문서로, 없으면 알바가 바로 요리 */
   async #takeOrder(order) {
     const master = this.#masterSocket();
     if (master) {

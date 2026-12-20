@@ -3,7 +3,7 @@ package io.donghof.core;
 import java.util.Optional;
 
 /**
- * 카운터 담당 상태. 마스터가 접속해 있으면 MASTER, 아니면 알바 AI 서아(ALBA).
+ * 카운터 담당 상태. 마스터가 접속해 있으면 MASTER, 아니면 알바(ALBA).
  * 마스터 연결이 끊기면 곧바로 ALBA 로 넘기지 않고 유예(grace) 후 전환한다(새로고침 깜빡임 방지).
  */
 public final class MasterSession {
@@ -60,7 +60,7 @@ public final class MasterSession {
     }
 
     public synchronized String counterName() {
-        return masterPlayerId == null ? "알바 서아" : "마스터 " + masterNickname;
+        return masterPlayerId == null ? "알바" : "마스터 " + masterNickname;
     }
 
     public synchronized long since() {

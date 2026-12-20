@@ -148,7 +148,7 @@ function startGame(res) {
     onSnapshot: (d) => onSnapshot(d),
     onChatLog: (name, text, kind) => logChat(name, text, kind),
     onCounter: (c) => {
-      $('#counterBadge').textContent = c.mode === 'MASTER' ? `🍶 ${c.name} 영업중` : '🙋 알바 서아 근무중';
+      $('#counterBadge').textContent = c.mode === 'MASTER' ? `🍶 ${c.name} 영업중` : '🧑‍🍳 알바 근무중';
     },
     onDish: (d) => showDish(d),
     onRoster: (count) => renderSpaceName(count),

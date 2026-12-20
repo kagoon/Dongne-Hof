@@ -93,7 +93,7 @@ input, select { font: inherit; }
 .chat-log li { background: rgba(20,10,24,.6); padding: 4px 9px; border-radius: 8px; width: fit-content; max-width: 100%;
   animation: fadein .2s ease-out; word-break: break-all; }
 .chat-log li b { color: var(--lamp); margin-right: 6px; }
-.chat-log li.npc b { color: #ff9fbf; }
+.chat-log li.npc b { color: #9ed0b0; }
 .chat-log li.system { opacity: .75; font-style: italic; }
 @keyframes fadein { from { opacity: 0; transform: translateY(6px); } }
 

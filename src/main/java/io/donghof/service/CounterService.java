@@ -24,12 +24,12 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 카운터 운영: 마스터 모드 ↔ 알바 AI '서아' 모드, 주문 접수와 서빙.
+ * 카운터 운영: 마스터 모드 ↔ 알바 모드, 주문 접수와 서빙.
  */
 @Service
 public class CounterService {
     private static final Logger log = LoggerFactory.getLogger(CounterService.class);
-    public static final String ALBA_NAME = "알바 서아";
+    public static final String ALBA_NAME = "알바";
 
     private final VenueState venue;
     private final MasterSession master;
@@ -69,7 +69,7 @@ public class CounterService {
         if (before != MasterSession.Mode.MASTER) {
             broadcastCounter();
             out.toSpace(VenueState.HALL_ID, "npc.say",
-                    npc(ALBA_NAME, "앗, 마스터 오셨다! 저는 주방 정리하러 가볼게요~ 👋"));
+                    npc(ALBA_NAME, "마스터가 오셨습니다. 저는 주방으로 들어가겠습니다."));
         }
         // 재접속 시 밀린 주문 다시 전달
         pending.values().forEach(o -> out.toUser(p.id(), "order.new", orderView(o)));
@@ -85,7 +85,7 @@ public class CounterService {
                 if (master.completeDetachIfDue(System.currentTimeMillis())) {
                     broadcastCounter();
                     out.toSpace(VenueState.HALL_ID, "npc.say",
-                            npc(ALBA_NAME, "마스터는 잠깐 퇴근! 지금부터 서아가 카운터 지킬게요~ ✨"));
+                            npc(ALBA_NAME, "마스터가 자리를 비웠습니다. 지금부터 주문은 제가 받겠습니다."));
                     drainPendingToAlba();
                 }
             } catch (RuntimeException e) {
@@ -100,7 +100,7 @@ public class CounterService {
 
     // ------------------------------------------------------------ 손님 응대
 
-    /** 홀에 새 손님이 들어오면(알바 모드일 때) 서아가 인사. */
+    /** 홀에 새 손님이 들어오면(알바 모드일 때) 알바가 인사. */
     public void greet(Player guest) {
         if (master.mode() != MasterSession.Mode.ALBA || guest.isMaster()
                 || !VenueState.HALL_ID.equals(guest.spaceId())) {
@@ -110,9 +110,9 @@ public class CounterService {
                 .thenAccept(line -> out.toUser(guest.id(), "npc.say", npc(ALBA_NAME, line)));
     }
 
-    /** 홀 채팅에서 "서아"를 부르면 응답(알바 모드). */
+    /** 홀 채팅에서 "알바"를 부르면 응답(알바 모드). */
     public void maybeReplyToChat(Player p, String text) {
-        if (master.mode() != MasterSession.Mode.ALBA || !text.contains("서아")) {
+        if (master.mode() != MasterSession.Mode.ALBA || !text.contains("알바")) {
             return;
         }
         String space = p.spaceId();
@@ -144,7 +144,7 @@ public class CounterService {
 
     private void handleByAlba(PendingOrder o) {
         venue.find(o.playerId()).ifPresent(p -> out.toUser(p.id(), "order.ack",
-                Map.of("orderId", o.id(), "dish", o.dish(), "message", "서아가 주문을 받았어요.")));
+                Map.of("orderId", o.id(), "dish", o.dish(), "message", "알바가 주문을 받았어요.")));
         CompletableFuture.supplyAsync(() -> alba.takeOrder(o.nickname(), o.dish()), aiExecutor)
                 .thenAccept(line -> sayToOrderer(o, line));
         dishes.getOrCreate(o.dish())
@@ -153,7 +153,7 @@ public class CounterService {
                     serveTo(o, d, ALBA_NAME, comment);
                 })
                 .exceptionally(err -> {
-                    sayToOrderer(o, "앗, 주방에 불이 났나 봐요… 🥲 다시 한번 주문해 주실래요?");
+                    sayToOrderer(o, "죄송합니다, 주방에 문제가 생겼습니다. 다시 한번 주문해 주세요.");
                     return null;
                 });
     }

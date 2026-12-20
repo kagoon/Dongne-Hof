@@ -68,7 +68,7 @@ await test('별실: 비밀번호, 잠금, 초대, 만석', async () => {
   owner = await join(o.token, 'hall');
   open.push(owner.ws);
   assert.equal(owner.snap.space.type, 'HALL');
-  assert.equal(await waitFor(owner.events, 'npc.say').then((d) => d.name), '알바 서아');
+  assert.equal(await waitFor(owner.events, 'npc.say').then((d) => d.name), '알바');
 
   room = await post('/api/rooms', { token: o.token, name: '2차 테이블', capacity: 4, password: '1234' });
   assert.match(room.roomId, /^r-/);
@@ -107,7 +107,7 @@ await test('별실: 비밀번호, 잠금, 초대, 만석', async () => {
   assert.equal((await enter('더늦은손님', room.inviteCode)).code, 'ROOM_FULL');
 });
 
-await test('별실 안에서만 채팅·건배가 공유되고, 주문은 서아가 서빙', async () => {
+await test('별실 안에서만 채팅·건배가 공유되고, 주문은 알바가 서빙', async () => {
   // 방이 만석이라 한 명을 내보내고 들어간다
   open.pop().close();
   await sleep(200);
@@ -125,7 +125,7 @@ await test('별실 안에서만 채팅·건배가 공유되고, 주문은 서아
   await waitFor(inRoom.events, 'cheers');
   const served = await waitFor(inRoom.events, 'dish.served');
   assert.equal(served.dish.name, '명란 감자전');
-  assert.equal(served.by, '알바 서아');
+  assert.equal(served.by, '알바');
   await sleep(200);
   assert.ok(!hall.events.some((e) => ['chat', 'cheers', 'dish.served'].includes(e.type)), '홀에 별실 대화가 새면 안 됨');
 
@@ -175,7 +175,7 @@ await test('마스터: 인증, 주문서, 서빙, 퇴근 유예', async () => {
   guest.events.length = 0;
   const back = await waitFor(guest.events, 'counter', 20000);
   assert.equal(back.mode, 'ALBA');
-  assert.equal((await waitFor(guest.events, 'dish.served', 3000)).dish.name, '노가리', '밀린 주문은 서아가 이어받음');
+  assert.equal((await waitFor(guest.events, 'dish.served', 3000)).dish.name, '노가리', '밀린 주문은 알바가 이어받음');
 });
 
 await test('홀 정원 30명: 60명이 동시에 들어와도 정확히 30명', async () => {

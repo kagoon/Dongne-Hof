@@ -10,7 +10,7 @@ package io.donghof.ws;
  * player.move   {id, fromX, fromY, x, y}
  * chat          {id, nickname, text}
  * cheers        {id, nickname}
- * npc.say       {name, text}                 카운터(서아/마스터) 말풍선
+ * npc.say       {name, text}                 카운터(알바/마스터) 말풍선
  * counter       {mode, name}                 MASTER ↔ ALBA 전환
  * order.ack     {orderId, dish}              주문자에게
  * order.new     {orderId, dish, nickname, spaceName}   마스터에게

@@ -19,7 +19,7 @@
   <h2>별실 씬</h2>
   <canvas id="room"></canvas>
   <script type="module">
-    import { PARTS, PALETTES, SEOA_AVATAR } from '/js/catalog.js';
+    import { PARTS, PALETTES, ALBA_AVATAR } from '/js/catalog.js';
     import { AvatarRenderer, DIRECTIONS } from '/js/render/avatarRenderer.js';
     import { PlaceholderSource } from '/js/render/placeholderSource.js';
     import { SpriteSheetSource } from '/js/render/spriteSheetSource.js';
@@ -34,7 +34,7 @@
     PARTS.hair.forEach((p, i) => rows.push({ label: `헤어 ${p.label}`, av: { ...base, hair: p.id, body: i % 2 ? 'male' : 'female', hairColor: PALETTES.hairColor[i] } }));
     PARTS.outfit.forEach((p, i) => rows.push({ label: `옷 ${p.label}`, av: { ...base, outfit: p.id, outfitColor: PALETTES.outfitColor[i % PALETTES.outfitColor.length] } }));
     PARTS.prop.forEach((p) => rows.push({ label: `소품 ${p.label}`, av: { ...base, prop: p.id } }));
-    rows.push({ label: '알바 서아', av: SEOA_AVATAR });
+    rows.push({ label: '알바', av: ALBA_AVATAR });
 
     const poses = [...DIRECTIONS.map((d) => ({ dir: d, anim: 'idle', t: 1 })), { dir: 'right', anim: 'walk', t: 0.07 }, { dir: 'down', anim: 'cheers', t: 1 }];
     const cols = 4;
@@ -64,7 +64,7 @@
       s.drawLighting(ctx, 1);
     }
     const crowd = [
-      [SEOA_AVATAR, 600, 236, { dir: 'down', anim: 'idle', t: 1 }],
+      [ALBA_AVATAR, 600, 236, { dir: 'down', anim: 'idle', t: 1 }],
       [{ ...base }, 260, 480, { dir: 'right', anim: 'cheers', t: 1 }],
       [{ ...base, body: 'male', hair: 'dandy', outfit: 'suit', outfitColor: '#34495e', hairColor: '#1f1a17', prop: 'soju' }, 340, 470, { dir: 'left', anim: 'cheers', t: 1 }],
       [{ ...base, body: 'plush', hair: 'beanie_cap', hairColor: '#a8743f', outfit: 'tracksuit', outfitColor: '#2f6f8f', prop: 'highball' }, 560, 560, { dir: 'down', anim: 'idle', t: 2 }],
