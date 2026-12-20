@@ -1,0 +1,31 @@
+# 걷기 4컷 시트 → 프레임별 투명 PNG.  사용: python3 cut_walk.py <시트> <캐릭터ID> <그림이 보는 방향 left|right>
+import cv2, numpy as np, json, sys
+from PIL import Image
+path, cid, face = sys.argv[1], sys.argv[2], sys.argv[3]
+img=cv2.imread(path, cv2.IMREAD_COLOR)
+near=(img.min(axis=2)>=208).astype(np.uint8)
+_,lab=cv2.connectedComponents(near,connectivity=4)
+border=set(np.unique(np.concatenate([lab[0],lab[-1],lab[:,0],lab[:,-1]])))-{0}
+fg=(~np.isin(lab,list(border))).astype(np.uint8)
+fg=cv2.morphologyEx(fg,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
+k,labels,stats,_=cv2.connectedComponentsWithStats(cv2.dilate(fg,np.ones((13,13),np.uint8)),connectivity=8)
+comps=sorted([i for i in range(1,k) if stats[i][cv2.CC_STAT_AREA]>6000], key=lambda i:stats[i][0])
+assert len(comps)==4, f'4컷이어야 하는데 {len(comps)}컷을 찾았어요'
+stand=Image.open(f'cut_{cid}.png').height
+s=stand/float(np.median([stats[i][3]-12 for i in comps]))
+meta=[]
+for j,i in enumerate(comps):
+    m=((labels==i)&(fg>0)).astype(np.uint8); ys,xs=np.where(m>0); x0,x1,y0,y1=xs.min(),xs.max()+1,ys.min(),ys.max()+1
+    rgb=cv2.cvtColor(img[y0:y1,x0:x1],cv2.COLOR_BGR2RGB)
+    a=cv2.GaussianBlur(cv2.erode(m[y0:y1,x0:x1],np.ones((3,3),np.uint8))*255,(0,0),0.6)
+    pm=np.dstack([rgb,a]).astype(np.float32); pm[...,:3]*=pm[...,3:]/255
+    pm=cv2.resize(pm,(round((x1-x0)*s),round((y1-y0)*s)),interpolation=cv2.INTER_AREA)
+    al=np.clip(pm[...,3:],1e-3,255); pm[...,:3]=pm[...,:3]/al*255
+    rgba=np.clip(pm,0,255).astype(np.uint8)
+    # 기준점: 머리(위쪽 10~35%)의 무게중심 x → 프레임이 바뀌어도 몸이 좌우로 떨지 않는다
+    h=rgba.shape[0]; head=rgba[int(h*.10):int(h*.35),:,3].astype(np.float32); cols=head.sum(axis=0)
+    ax=int(round((cols*np.arange(len(cols))).sum()/cols.sum()))
+    Image.fromarray(rgba,'RGBA').save(f'cut_{cid}_w{j}.png'); meta.append({'w':rgba.shape[1],'h':h,'ax':ax})
+walk=json.load(open('walk.json')) if __import__('os').path.exists('walk.json') else {}
+walk[cid]={'face':face,'n':4}; json.dump(walk,open('walk.json','w'))
+print(cid, 'scale %.3f'%s, meta)
