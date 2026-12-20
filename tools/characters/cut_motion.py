@@ -12,18 +12,34 @@ spec=json.load(open(f'{src}/motions.json')); COLS=4; STAND=208
 ANCHOR={'walk':'head','stagger':'hip'}     # 나머지는 발 중심
 DUR={'primp':1.8,'sip':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
 
+def defringe(rgb,alpha,solid=250,rounds=8):
+    """반투명한 가장자리 픽셀의 색을 안쪽(완전히 불투명한 곳)의 색으로 바꾼다.
+    배경을 지운 그림은 가장자리 픽셀에 원래 배경색(흰색)이 섞여 있어서, 어두운 바닥 위에 올리면 흰 테두리로 보인다."""
+    known=(alpha>=solid).astype(np.float32); col=rgb.astype(np.float32)*known[...,None]
+    for _ in range(rounds):
+        w=cv2.blur(known,(3,3)); c=cv2.blur(col,(3,3))
+        grow=(known==0)&(w>0)
+        col[grow]=c[grow]/w[grow][:,None]; known[grow]=1
+    out=rgb.copy(); edge=(alpha<solid)&(known>0); out[edge]=np.clip(col[edge],0,255).astype(np.uint8)
+    return out
+
 def cells(path):
-    """칸마다 캐릭터 덩어리를 찾아 (RGBA, 원본 높이) 로 돌려준다."""
+    """칸마다 캐릭터 덩어리를 찾아 RGBA 로 돌려준다."""
     img=cv2.imread(path, cv2.IMREAD_UNCHANGED)
+    has_alpha=img.shape[2]==4 and (img[...,3]<10).mean()>0.3      # 배경이 실제로 투명한 그림
     if img.shape[2]==4:
         al=img[...,3:].astype(np.float32)/255; flat=(img[...,:3]*al+255*(1-al)).astype(np.uint8)
     else: flat=img
     H,W=flat.shape[:2]
     near=(flat.min(axis=2)>=208).astype(np.uint8)
-    _,lab=cv2.connectedComponents(near,connectivity=4)
-    border=set(np.unique(np.concatenate([lab[0],lab[-1],lab[:,0],lab[:,-1]])))-{0}
-    fg=(~np.isin(lab,list(border))).astype(np.uint8)
-    fg=cv2.morphologyEx(fg,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
+    if has_alpha:
+        # 그림에 들어 있는 투명 정보를 그대로 쓴다(흰색을 다시 지우지 않는다 → 흰 옷·거품·하이라이트가 깎이지 않는다)
+        alpha=img[...,3].copy(); fg=(alpha>40).astype(np.uint8)
+    else:
+        _,lab=cv2.connectedComponents(near,connectivity=4)
+        border=set(np.unique(np.concatenate([lab[0],lab[-1],lab[:,0],lab[:,-1]])))-{0}
+        fg=(~np.isin(lab,list(border))).astype(np.uint8)
+        fg=cv2.morphologyEx(fg,cv2.MORPH_OPEN,np.ones((3,3),np.uint8)); alpha=None
     k,labels,stats,cent=cv2.connectedComponentsWithStats(fg,connectivity=8)
     rows=round(H/(W/COLS*4/3)); cw,ch=W/COLS,H/rows
     out=[]
@@ -32,14 +48,23 @@ def cells(path):
             ids=[i for i in range(1,k) if stats[i][cv2.CC_STAT_AREA]>40 and int(cent[i][0]//cw)==c and int(cent[i][1]//ch)==r]
             if not ids: out.append(None); continue
             m=np.isin(labels,ids).astype(np.uint8); ys,xs=np.where(m>0); x0,x1,y0,y1=xs.min(),xs.max()+1,ys.min(),ys.max()+1
-            # 다리 사이처럼 몸에 둘러싸여 남은 흰 배경을 지운다(아래쪽 45%만: 위쪽의 맥주 거품·눈 흰자는 건드리지 않는다)
-            cut=y0+int((y1-y0)*.55); gap=(near[cut:y1,x0:x1]>0)&(m[cut:y1,x0:x1]>0)
-            gk,gl,gs,_=cv2.connectedComponentsWithStats(gap.astype(np.uint8),connectivity=8)
-            for gi in range(1,gk):
-                if gs[gi][cv2.CC_STAT_AREA]>25: m[cut:y1,x0:x1][gl==gi]=0
-            rgb=cv2.cvtColor(flat[y0:y1,x0:x1],cv2.COLOR_BGR2RGB)
-            a=cv2.GaussianBlur(cv2.erode(m[y0:y1,x0:x1],np.ones((3,3),np.uint8))*255,(0,0),0.6)
-            out.append(np.dstack([rgb,a]))
+            if has_alpha:
+                # 원본의 투명 경계는 거칠어서(울퉁불퉁) 그대로 쓰면 가장자리가 뜯긴 것처럼 보인다
+                # → 절반 이상 불투명한 곳을 몸으로 보고, 한 겹 벗긴 뒤 부드럽게 다듬는다. 색은 원본에서, 가장자리 색은 안쪽 색으로.
+                src=alpha[y0:y1,x0:x1]*m[y0:y1,x0:x1]
+                body=cv2.morphologyEx((src>128).astype(np.uint8),cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
+                a=cv2.GaussianBlur(cv2.erode(body,np.ones((3,3),np.uint8))*255,(0,0),0.8)
+                rgb=defringe(cv2.cvtColor(img[y0:y1,x0:x1,:3],cv2.COLOR_BGR2RGB),src,solid=200)   # 몸 안쪽도 살짝 비치는 그림이 있어 기준을 낮춘다
+            else:
+                # 다리 사이처럼 몸에 둘러싸여 남은 흰 배경을 지운다(아래쪽 45%만: 위쪽의 맥주 거품·눈 흰자는 건드리지 않는다)
+                cut=y0+int((y1-y0)*.55); gap=(near[cut:y1,x0:x1]>0)&(m[cut:y1,x0:x1]>0)
+                gk,gl,gs,_=cv2.connectedComponentsWithStats(gap.astype(np.uint8),connectivity=8)
+                for gi in range(1,gk):
+                    if gs[gi][cv2.CC_STAT_AREA]>25: m[cut:y1,x0:x1][gl==gi]=0
+                rgb=cv2.cvtColor(flat[y0:y1,x0:x1],cv2.COLOR_BGR2RGB)
+                # 흰 바탕 그림: 가장자리 2px 은 배경과 섞여 있으므로 한 겹 벗기고 부드럽게
+                a=cv2.GaussianBlur(cv2.erode(m[y0:y1,x0:x1],np.ones((5,5),np.uint8))*255,(0,0),0.8)
+            out.append(np.dstack([rgb if has_alpha else defringe(rgb,a),a]))
     return out
 
 def shrink(rgba,s):
