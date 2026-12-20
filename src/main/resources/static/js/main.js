@@ -70,12 +70,6 @@ async function buildPicker() {
     b.dataset.id = id;
     b.setAttribute('aria-label', `${masterMode ? '마스터' : '손님'} ${i + 1}번 캐릭터`);
     b.append(characters.thumb(id, 72));
-    if (characters.name(id)) {
-      const tag = document.createElement('small');
-      tag.textContent = characters.name(id);
-      b.append(tag);
-      b.setAttribute('aria-label', characters.name(id));
-    }
     b.addEventListener('click', () => pickCharacter(id));
     return b;
   }));

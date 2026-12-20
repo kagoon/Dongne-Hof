@@ -12,7 +12,8 @@ const DISH_KEEP_MS = 6 * 60_000; // 주인이 자리를 떠나 있어도 이 시
 const DISH_REACH = 120;          // 이 거리 안에 있어야 먹는다
 const TABLE_TOP = 38;            // 상판 높이(scenes.js 의 TABLE_H 와 같다)
 const DRINKS = new Set(['생맥주', '맥주', '소주', '하이볼', '와인']);
-const DRINK_MOTION = { 생맥주: 'drink', 맥주: 'drink', 와인: 'wine' };   // 나머지 술은 'sip'(작은 잔으로 한 모금)
+const DRINK_MOTION = { 소주: 'sip' };   // 소주만 작은 잔으로, 나머지 술은 모두 맥주 마시는 동작('drink')
+const TABLE_REACH = 115;         // 테이블 중심에서 이 거리 안에 서 있으면 그 테이블 사람
 const TIPSY_AFTER = 3;           // 이만큼 마시면 한동안 비틀거리며 걷는다
 const TIPSY_MS = 120_000;
 const DOZE_AFTER_MS = 180_000;   // 이만큼 가만히 있으면 존다
@@ -84,7 +85,7 @@ export class Game {
       case 'player.leave':
         this.hooks.onPresence?.('leave', d.id, this.entities.get(d.id)?.nickname);
         this.entities.delete(d.id);
-        this.dishes = this.dishes.filter((x) => x.ownerId !== d.id);
+        this.dishes = this.dishes.filter((x) => !(x.drink && x.ownerId === d.id));   // 술은 치우고, 안주는 테이블에 남긴다
         this.hooks.onRoster?.(this.#guestCount());
         return;
       case 'player.move': {
@@ -695,29 +696,38 @@ export class Game {
     this.particles = this.particles.filter((p) => p.life > 0);
   }
 
-  /** 주인이 곁에 있을 때만 줄어든다. 다 먹으면 치운다. */
+  /**
+   * 술은 시킨 사람만 마신다. 안주는 같은 테이블에 선 사람들이 돌아가며 같이 먹는다(사람이 많을수록 빨리 줄어든다).
+   * 곁에 먹을 사람이 있을 때만 줄어들고, 다 먹으면 치운다.
+   */
   #updateDishes(dt) {
     const now = performance.now();
     this.dishes = this.dishes.filter((d) => {
       const owner = this.entities.get(d.ownerId);
-      if (!owner || now - d.start > DISH_KEEP_MS) return false;
+      if ((d.drink && !owner) || now - d.start > DISH_KEEP_MS) return false;
       if (now - d.start < DISH_ARRIVE_MS) return true;
       if (!d.landed) {
         d.landed = true;
         for (let k = 0; k < 12; k++) this.#spark(d.x, d.y, '#fff3c4');
       }
-      if (Math.hypot(owner.x - d.x, owner.y - (d.table ? d.table.y : d.y)) > DISH_REACH || owner.moving) return true;
-      d.eaten += dt * 1000;
+      const cx = d.table ? d.table.x : d.x, cy = d.table ? d.table.y : d.y;
+      const near = (e) => !e.moving && Math.hypot(e.x - cx, e.y - cy) <= (d.table ? TABLE_REACH : DISH_REACH);
+      // 모든 화면에서 같은 차례가 되도록 id 순으로 줄을 세운다
+      const eaters = d.drink ? (near(owner) ? [owner] : [])
+        : [...this.entities.values()].filter((e) => e.role !== 'MASTER' && near(e)).sort((p, q) => (p.id < q.id ? -1 : 1));
+      if (!eaters.length) return true;
+      d.eaten += dt * 1000 * Math.min(eaters.length, 4);
       const bite = Math.floor(d.eaten / BITE_EVERY_MS);
       if (bite > d.bites) {
         d.bites = bite;
-        owner.emote = { text: d.drink ? '꿀꺽' : '냠', from: now, until: now + 900 };
-        this.#motion(owner, d.drink ? (DRINK_MOTION[d.name] ?? 'sip') : 'eat', d.name === '와인' ? 3000 : 2500);
-        if (Math.abs(d.x - owner.x) > 8) owner.flip = d.x < owner.x;
+        const who = eaters[bite % eaters.length];
+        who.emote = { text: d.drink ? '꿀꺽' : '냠', from: now, until: now + 900 };
+        this.#motion(who, d.drink ? (DRINK_MOTION[d.name] ?? 'drink') : 'eat', 2500);
+        if (Math.abs(d.x - who.x) > 8) who.flip = d.x < who.x;
         for (let k = 0; k < 4; k++) this.#spark(d.x, d.y - 6, d.drink ? '#ffe9a8' : '#e8b56a');
       }
       if (d.eaten >= DISH_MS) {
-        owner.emote = { text: d.drink ? '캬~' : '😋', from: now, until: now + 1800 };
+        for (const e of eaters) e.emote = { text: d.drink ? '캬~' : '😋', from: now, until: now + 1800 };
         return false;
       }
       return true;

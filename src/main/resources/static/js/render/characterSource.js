@@ -129,8 +129,6 @@ export class CharacterSource {
   get guests() { return this.meta?.guests ?? []; }
   get masters() { return this.meta?.masters ?? []; }
   get staff() { return this.meta?.staff ?? []; }
-  /** 캐릭터 이름(없으면 빈 문자열) */
-  name(id) { return this.meta?.names?.[id] ?? ''; }
 
   /** 월드 단위 키(말풍선·이름표 위치 계산용) */
   height(id) {
