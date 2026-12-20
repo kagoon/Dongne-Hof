@@ -12,12 +12,19 @@
 
 const WALK_FPS = 7;   // 걷기 그림 넘기는 속도
 
+// 모션 그림(캐릭터별 파일 motions/<id>.webp + .json)이 있는 캐릭터는 동작마다 그려 둔 컷을 재생한다.
+//   { scale, face, motions:{ breathe|blink|look|walk|cheers|laugh|drink|doze|stagger: { dur(초), frames:[{x,y,w,h,ax}] } } }
+// 가게에 들어온 캐릭터 것만, 처음 그릴 때 불러온다. 받는 동안에는 위의 기본 그림으로 보인다.
+const CHEERS_ORDER = [0, 1, 2, 3, 3, 3, 3, 3, 2, 1];   // 잔을 들고 → 잠깐 멈췄다 → 내린다
+const IDLE_PERIOD = 17;                                 // 대기: 숨쉬다가 가끔 눈을 깜빡이고 두리번거린다
+
 export class CharacterSource {
   constructor(baseUrl = '/assets/characters/') {
     this.baseUrl = baseUrl;
     this.meta = null;
     this.image = null;
     this.flipped = null;     // 좌우 반전본(미리 만들어 둔다)
+    this.sets = new Map();   // 캐릭터별 모션 그림: id → { ready, meta, image, flipped }
   }
 
   /**
@@ -50,6 +57,68 @@ export class CharacterSource {
   }
 
   ready() { return !!this.meta; }
+
+  /** 이 캐릭터의 모션 그림(없거나 아직 받는 중이면 null). 처음 부르면 받기 시작한다. */
+  motionSet(id) {
+    if (!this.meta?.motions?.includes(id)) return null;
+    let set = this.sets.get(id);
+    if (!set) {
+      set = { ready: false };
+      this.sets.set(id, set);
+      this.#loadSet(id, set);
+    }
+    return set.ready ? set : null;
+  }
+
+  async #loadSet(id, set) {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const res = await fetch(`${this.baseUrl}motions/${id}.json`, { cache: 'no-store' });
+        if (!res.ok) throw new Error('json ' + res.status);
+        const meta = await res.json();
+        const img = new Image();
+        img.src = `${this.baseUrl}motions/${meta.image}`;
+        await img.decode();
+        if (meta.w && (img.naturalWidth !== meta.w || img.naturalHeight !== meta.h)) throw new Error('그림과 좌표가 다른 판');
+        const flip = document.createElement('canvas');
+        flip.width = img.width; flip.height = img.height;
+        const g = flip.getContext('2d');
+        g.translate(img.width, 0); g.scale(-1, 1); g.drawImage(img, 0, 0);
+        Object.assign(set, { meta, image: img, flipped: flip, ready: true });
+        return;
+      } catch (e) {
+        console.warn('[characters] 모션 그림을 불러오지 못했어요', id, e?.message);
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
+    }
+  }
+
+  /** 지금 자세에 맞는 모션 컷 고르기. 해당 모션이 없으면 null(기본 그림으로). */
+  #motionFrame(set, pose) {
+    const m = set.meta.motions;
+    const at = (name, t, loop = true) => {
+      const mo = m[name];
+      if (!mo) return null;
+      const k = loop ? (t % mo.dur) / mo.dur : Math.min(0.999, Math.max(0, t / mo.dur));
+      return mo.frames[Math.floor(k * mo.frames.length)];
+    };
+    if (pose.anim === 'walk') return at(pose.motion?.name === 'stagger' ? 'stagger' : 'walk', pose.t) ?? at('walk', pose.t);
+    if (pose.anim === 'cheers') {
+      const mo = m.cheers;
+      if (!mo) return null;
+      const k = Math.min(0.999, Math.max(0, pose.t / mo.dur));
+      return mo.frames[Math.min(mo.frames.length - 1, CHEERS_ORDER[Math.floor(k * CHEERS_ORDER.length)])];
+    }
+    if (pose.motion) {
+      const f = at(pose.motion.name, pose.motion.t, !!pose.motion.loop);
+      if (f) return f;
+    }
+    // 대기
+    const u = pose.t % IDLE_PERIOD;
+    if (u >= 12.5 && u < 14.5) return at('look', u - 12.5, false) ?? at('breathe', pose.t);
+    if ((u >= 4 && u < 4.45) || (u >= 9 && u < 9.45)) return at('blink', (u >= 9 ? u - 9 : u - 4), false) ?? at('breathe', pose.t);
+    return at('breathe', pose.t);
+  }
   has(id) { return !!this.meta?.frames[id]; }
   get guests() { return this.meta?.guests ?? []; }
   get masters() { return this.meta?.masters ?? []; }
@@ -70,6 +139,19 @@ export class CharacterSource {
     // 목록에서 빠진 캐릭터(배포 전에 들어온 세션 등)는 첫 손님 그림으로 대신한다
     const base = this.meta.frames[id] ?? this.meta.frames[this.meta.guests[0]];
     if (!base) return false;
+    const set = this.motionSet(id);
+    const mf = set ? this.#motionFrame(set, pose) : null;
+    if (mf) {
+      const artLeft = set.meta.face === 'left';
+      const lookLeft = pose.flip == null ? artLeft : pose.flip;
+      const k = set.meta.scale;
+      ctx.save();
+      ctx.scale(k, k);
+      if (lookLeft !== artLeft) ctx.drawImage(set.flipped, set.image.width - mf.x - mf.w, mf.y, mf.w, mf.h, -(mf.w - mf.ax), -mf.h + 3, mf.w, mf.h);
+      else ctx.drawImage(set.image, mf.x, mf.y, mf.w, mf.h, -mf.ax, -mf.h + 3, mf.w, mf.h);
+      ctx.restore();
+      return true;
+    }
     const s = this.meta.scale;
     // 걷기 그림이 있으면 걷는 동안 그 프레임을 차례로 보여 준다
     const steps = pose.anim === 'walk' ? base.walk : null;

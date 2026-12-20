@@ -52,6 +52,7 @@ export class Lobby extends DurableObject {
       };
       // 손님 캐릭터는 가게 전체(홀+별실)에서 한 명만 쓴다. 확인과 예약 사이에 await 가 없어야 둘이 동시에 못 잡는다.
       if (role !== 'MASTER' && look.sprite) {
+        await this.#verify();
         const taken = await this.#taken();
         if (alive(taken[look.sprite])) throw new VenueError('CHARACTER_TAKEN');
         taken[look.sprite] = { pid: claims.id, spaces: [], until: Date.now() + RESERVE_MS, since: Date.now() };
@@ -66,6 +67,7 @@ export class Lobby extends DurableObject {
 
   /** 지금 누군가 쓰고 있어서 고를 수 없는 손님 캐릭터 */
   async takenSprites() {
+    await this.#verify();
     const taken = await this.#taken();
     return Object.keys(taken).filter((k) => alive(taken[k]));
   }
@@ -89,6 +91,34 @@ export class Lobby extends DurableObject {
     for (const k of Object.keys(taken)) if (!alive(taken[k])) delete taken[k];
     await this.ctx.storage.put('taken', taken);
     return true;
+  }
+
+  /**
+   * 명부 점검: 배포나 장애로 공간이 다시 뜨면 퇴장 알림 없이 연결만 끊길 수 있다.
+   * 그대로 두면 아무도 안 쓰는 캐릭터가 계속 잠긴다 → 들어와 있다고 적힌 손님이 정말 있는지 공간에 물어본다.
+   */
+  async #verify() {
+    const taken = await this.#taken();
+    const now = Date.now();
+    let changed = false;
+    for (const [sprite, entry] of Object.entries(taken)) {
+      // 방금 들어온 사람은 아직 연결을 확정하는 중일 수 있으니 건드리지 않는다
+      if (!entry.spaces.length || now - entry.since < 10_000 || now - (entry.checked ?? 0) < 15_000) continue;
+      entry.checked = now;
+      const here = [];
+      for (const spaceId of entry.spaces) {
+        try {
+          if (await this.env.SPACE.get(this.env.SPACE.idFromName(spaceId)).hasPlayer(entry.pid)) here.push(spaceId);
+        } catch { here.push(spaceId); }   // 물어보지 못했으면 있는 것으로 둔다
+      }
+      if (taken[sprite] !== entry) continue;          // 기다리는 사이 다른 사람 것으로 바뀌었다
+      if (here.length !== entry.spaces.length) {
+        entry.spaces = here;
+        if (!here.length) entry.until = now + RELEASE_MS;
+      }
+      changed = true;
+    }
+    if (changed) await this.ctx.storage.put('taken', taken);
   }
 
   async #taken() {

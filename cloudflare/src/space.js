@@ -67,6 +67,11 @@ export class Space extends DurableObject {
     return this.#takeOrder(order);
   }
 
+  /** Lobby 가 캐릭터 명부를 점검할 때 묻는다: 이 손님이 지금 여기 연결돼 있나 */
+  async hasPlayer(playerId) {
+    return !!this.#findSocket(playerId);
+  }
+
   /** 마스터가 서빙한 요리를 주문자가 있는 공간에 올린다 */
   async deliver(payload) {
     if (this.#findPlayer(payload.forId)) this.#broadcast('dish.served', payload);

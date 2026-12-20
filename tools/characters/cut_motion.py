@@ -1,5 +1,5 @@
 # 모션 시트(4칸 × 여러 줄) → 캐릭터별 모션 아틀라스.
-# 사용: cd cuts && python3 ../cut_motion.py <캐릭터ID>
+# 사용: cd cuts && python3 ../cut_motion.py <캐릭터ID> [시트 폴더 이름]
 #   ../sheets/<ID>/motions.json 에 시트별 구성을 적는다:
 #   { "face": "right", "sheets": [ ["1_breathe_look.png", [["breathe",6],["look",6]]], ... ] }
 #   칸은 왼쪽 위부터 차례로 읽고, 적힌 컷 수만큼 그 모션에 넣는다.
@@ -7,7 +7,7 @@
 #       cut_<ID>.png(서 있는 그림), cut_<ID>_w*.png(걷기) → 기존 아틀라스(atlas.py)용
 import cv2, numpy as np, json, sys, os
 from PIL import Image
-cid=sys.argv[1]; src=f'../sheets/{cid}'
+cid=sys.argv[1]; src=f'../sheets/{sys.argv[2] if len(sys.argv)>2 else cid}'   # 둘째 인자: 다른 캐릭터의 시트를 빌려 쓸 때
 spec=json.load(open(f'{src}/motions.json')); COLS=4; STAND=208
 ANCHOR={'walk':'head','stagger':'hip'}     # 나머지는 발 중심
 DUR={'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
@@ -75,12 +75,16 @@ for name,fr in motions.items():
         meta[name]['frames'].append({'x':x,'y':y,'w':w,'h':h,'ax':ax}); place.append((r,x,y)); x+=w+pad; rowh=max(rowh,h)
 atlas=Image.new('RGBA',(W,y+rowh),(0,0,0,0))
 for r,px,py in place: atlas.paste(Image.fromarray(r,'RGBA'),(px,py))
+import hashlib, glob
+for old in glob.glob(f'motions_{cid}.*.webp'): os.remove(old)
 atlas.save(f'motions_{cid}.webp',quality=92,method=6)
-json.dump({'image':f'{cid}.webp','scale':0.5,'face':spec['face'],'motions':meta},open(f'motions_{cid}.json','w'),separators=(',',':'))
+ver=hashlib.sha1(open(f'motions_{cid}.webp','rb').read()).hexdigest()[:10]; os.replace(f'motions_{cid}.webp',f'motions_{cid}.{ver}.webp')
+# 그림 이름에 내용 해시(배포 중에 좌표와 그림이 섞이지 않게), 게임은 크기(w,h)도 확인한다
+json.dump({'image':f'{cid}.{ver}.webp','w':atlas.size[0],'h':atlas.size[1],'scale':0.5,'face':spec['face'],'motions':meta},open(f'motions_{cid}.json','w'),separators=(',',':'))
 # 기존 아틀라스용: 서 있는 그림 + 걷기
 Image.fromarray(motions['breathe'][0][0],'RGBA').save(f'cut_{cid}.png')
 for j,(r,_) in enumerate(motions['walk']): Image.fromarray(r,'RGBA').save(f'cut_{cid}_w{j}.png')
 walk=json.load(open('walk.json')); walk[cid]={'face':spec['face'],'n':len(motions['walk']),'standFace':spec['face']}; json.dump(walk,open('walk.json','w'))
-print(report); print({k:len(v) for k,v in motions.items()}, atlas.size, os.path.getsize(f'motions_{cid}.webp')//1024,'KB')
+print(report); print({k:len(v) for k,v in motions.items()}, atlas.size, os.path.getsize(f'motions_{cid}.{ver}.webp')//1024,'KB')
 # 확인용 한 장
 sheet=Image.new('RGBA',atlas.size,(90,59,38,255)); sheet.alpha_composite(atlas); sheet.convert('RGB').save(f'/tmp/motions_{cid}.png')

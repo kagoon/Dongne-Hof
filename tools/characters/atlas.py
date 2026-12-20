@@ -36,7 +36,9 @@ atlas.save('characters.webp',quality=92,method=6); atlas.save('characters.png')
 import hashlib, glob; ver=hashlib.sha1(open('characters.webp','rb').read()).hexdigest()[:10]
 for old in glob.glob('characters.*.webp'): os.remove(old)
 os.replace('characters.webp', f'characters.{ver}.webp')
-json.dump({'image':f'characters.{ver}.webp','w':W,'h':H,'scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'frames':frames},open('characters.json','w'),separators=(',',':'))
+# 모션 그림(cut_motion.py 가 만든 motions_<id>.json)이 있는 캐릭터: 게임이 캐릭터별 파일로 따로 불러온다
+motions=[i for i in ids if os.path.exists(f'motions_{i}.json')]
+json.dump({'image':f'characters.{ver}.webp','w':W,'h':H,'scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'motions':motions,'frames':frames},open('characters.json','w'),separators=(',',':'))
 # 확인용: 어두운 바닥 위에 올려 본다
 sheet=Image.new('RGBA',(W,H),(90,59,38,255)); sheet.alpha_composite(atlas); sheet.convert('RGB').save('/tmp/chars_check.png')
 import os; print(W,H, os.path.getsize(f'characters.{ver}.webp')//1024,'KB webp', os.path.getsize('characters.png')//1024,'KB png')
