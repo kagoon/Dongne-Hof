@@ -75,6 +75,10 @@ class StompNet {
   joinInvite(inviteCode) { this.send('/app/room.join', { inviteCode }); }
   leaveRoom() { this.send('/app/room.leave', {}); }
   serve(orderId, comment) { this.send('/app/master.serve', { orderId, comment }); }
+  // Spring 판에는 아직 없는 기능(우클릭 상호작용, 소품 바꾸기)
+  act() {}
+  setProp() {}
+  leave() { this.onState = () => {}; this.client?.deactivate(); }
 }
 
 /**
@@ -83,6 +87,7 @@ class StompNet {
  */
 class WsNet {
   constructor(entry, inviteCode, onEvent, onState) {
+    this.resume = entry.resume ?? null;   // 새로고침 복귀 시 {x, y, prop}
     this.token = entry.token;
     this.firstSpace = entry.spaceId;
     this.inviteCode = inviteCode;
@@ -94,7 +99,9 @@ class WsNet {
   }
 
   connect() {
-    this.#open(this.firstSpace, this.inviteCode ? { invite: this.inviteCode } : {}, true);
+    const cred = this.inviteCode ? { invite: this.inviteCode } : {};
+    if (this.resume) cred.resume = this.resume;
+    this.#open(this.firstSpace, cred, true);
     this.pinger = setInterval(() => {
       if (this.sock?.readyState === WebSocket.OPEN) this.sock.send('ping');
     }, 30000);
@@ -152,6 +159,16 @@ class WsNet {
   cheers() { this.#send({ op: 'cheers' }); }
   order(dish) { this.#send({ op: 'order', dish }); }
   serve(orderId, comment) { this.#send({ op: 'master.serve', orderId, comment }); }
+  act(kind, targetId) { this.#send({ op: 'act', kind, targetId }); }
+  setProp(prop) { this.#send({ op: 'prop', prop }); }
+
+  /** 스스로 나가기: 끊김 안내 없이 연결을 닫는다 */
+  leave() {
+    clearInterval(this.pinger);
+    const ws = this.sock;
+    this.sock = null;
+    if (ws) { ws.onclose = null; ws.onmessage = null; ws.close(1000); }
+  }
 
   async createRoom(name, capacity, password) {
     try {

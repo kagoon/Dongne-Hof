@@ -72,7 +72,7 @@ export function dishKey(name) {
 const BODIES = new Set(['female', 'male', 'plush']);
 const HAIRS = new Set(['dandy', 'parted_perm', 'straight_bang', 'ponytail', 'bob', 'long_straight', 'wave', 'beanie_cap']);
 const OUTFITS = new Set(['sweatshirt', 'hoodie', 'shirt', 'cardigan', 'leather_jacket', 'tracksuit', 'dress', 'suit']);
-const PROPS = new Set(['beer', 'soju', 'highball', 'plate', 'none']);
+export const PROPS = new Set(['beer', 'soju', 'highball', 'plate', 'none']);
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /** 프론트 js/catalog.js 의 ID 와 일치해야 한다. 통과하면 정규화된 새 객체를 돌려준다. */
@@ -192,5 +192,14 @@ export class Buckets {
     this.map.delete(key);
   }
 }
+
+/** 우클릭 상호작용. targeted 는 같은 공간의 다른 손님을 대상으로 한다. */
+export const ACTS = {
+  wave: { targeted: true },
+  clink: { targeted: true },
+  pour: { targeted: true },
+  highfive: { targeted: true },
+  laugh: {}, clap: {}, dance: {}, sleep: {},
+};
 
 export const clamp = (v, min, max) => Math.max(min, Math.min(max, v));

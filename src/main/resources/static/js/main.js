@@ -123,7 +123,7 @@ $('#entryForm').addEventListener('submit', async (e) => {
     }
     $('#masterSecret').value = '';
     save({ nickname, avatar });
-    startGame(res);
+    startGame(res, inviteCode);
   } catch (err) {
     $('#entryError').textContent = err.message;
     btn.disabled = false;
@@ -136,15 +136,62 @@ let game = null;
 let net = null;
 let currentSpace = null;
 let isMaster = false;
+let selfId = null;
+let selfProp = 'none';
 
-function startGame(res) {
+// 새로고침해도 자리를 지키기 위한 세션 메모(이 탭에서만 유효). Cloudflare 판(transport 'ws')만 복귀를 지원한다.
+const SESSION_KEY = 'donghof.session';
+let session = null;
+let leaving = false;
+function saveSession(patch) {
+  if (!session) return;
+  Object.assign(session, patch);
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch { /* noop */ }
+}
+function clearSession() {
+  session = null;
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* noop */ }
+}
+function loadSession() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(SESSION_KEY));
+    return v && v.transport === 'ws' && typeof v.token === 'string' ? v : null;
+  } catch { return null; }
+}
+/** 가게를 완전히 나가 입장 화면으로 */
+function exitToEntry() {
+  leaving = true;
+  net?.leave();
+  clearSession();
+  location.href = location.pathname;
+}
+
+// 실수로 새로고침·탭 닫기를 누르면 브라우저가 한 번 물어본다
+window.addEventListener('beforeunload', (e) => {
+  if (!net || leaving) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+
+function startGame(res, invite = null, resumed = false) {
+  session = { token: res.token, spaceId: res.spaceId, invite, transport: res.transport ?? 'stomp' };
+  if (res.resume) Object.assign(session, res.resume);
+  saveSession({});
   $('#entry').hidden = true;
   $('#game').hidden = false;
   if (inviteCode) history.replaceState(null, '', location.pathname);
 
   game ??= new Game($('#stage'), renderer, {
-    onMove: (x, y) => net?.move(x, y),
+    onMove: (x, y) => { net?.move(x, y); saveSession({ x, y }); },
     onDoor: () => openRooms(),
+    onExit: () => askExit(),
+    onPrimary: () => closeMenu(),
+    onContext: (target, cx, cy) => openMenu(target, cx, cy),
+    onSelfProp: (prop) => {
+      avatar.prop = prop;
+      saveSession({ prop });
+      save({ nickname: $('#nickname').value.trim(), avatar });
+    },
     onSnapshot: (d) => onSnapshot(d),
     onChatLog: (name, text, kind) => logChat(name, text, kind),
     onCounter: (c) => {
@@ -156,11 +203,21 @@ function startGame(res) {
   });
   game.resize();
 
-  net = createNet(res, inviteCode, (ev) => game.handle(ev), (state, info) => {
-    if (state === 'closed' || state === 'error') {
-      if (info) console.warn('STOMP', info);
-      $('#disconnectModal').showModal();
+  let opened = false;
+  net = createNet(res, invite, (ev) => game.handle(ev), (state, info) => {
+    if (state === 'open') { opened = true; return; }
+    if (leaving) return;
+    if (info) console.warn('connection', info);
+    if (resumed && !opened) {          // 복귀 실패(만료·만석 등): 입장 화면으로
+      net = null;
+      clearSession();
+      $('#game').hidden = true;
+      $('#entry').hidden = false;
+      $('#entryError').textContent = info || '이전 자리가 정리됐어요. 다시 입장해 주세요.';
+      requestAnimationFrame(previewLoop);
+      return;
     }
+    if (!$('#disconnectModal').open) $('#disconnectModal').showModal();
   });
   net.connect();
 }
@@ -168,6 +225,10 @@ function startGame(res) {
 function onSnapshot(d) {
   currentSpace = d.space;
   isMaster = d.self.role === 'MASTER';
+  selfId = d.self.id;
+  selfProp = d.self.avatar.prop;
+  saveSession({ spaceId: d.space.id, invite: d.space.inviteCode ?? null, x: d.self.x, y: d.self.y, prop: selfProp });
+  closeMenu();
   const inRoom = d.space.type === 'PRIVATE';
   renderSpaceName(d.players.filter((p) => p.role !== 'MASTER').length);
   $('#leaveRoomBtn').hidden = !inRoom;
@@ -211,7 +272,7 @@ $('#chatForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const input = $('#chatInput');
   const text = input.value.trim();
-  if (!text) return;
+  if (!text) { input.blur(); return; }   // 빈 Enter: 채팅창에서 빠져나온다
   net.chat(text);
   input.value = '';
 });
@@ -301,6 +362,134 @@ $('#createRoomForm').addEventListener('submit', (e) => {
   $('#roomPw').value = '';
 });
 
+// ---------------- 나가는 문
+function askExit() {
+  if ($('#exitModal').open) return;
+  const inRoom = currentSpace?.type === 'PRIVATE';
+  $('#exitTitle').textContent = inRoom ? '홀로 나가시겠어요?' : '가게에서 나가시겠어요?';
+  $('#exitText').textContent = inRoom ? '별실에서 나와 홀로 돌아갑니다.' : '오늘도 수고하셨어요. 입장 화면으로 돌아갑니다.';
+  $('#exitModal').showModal();
+  $('#exitNo').focus();
+}
+$('#exitNo').addEventListener('click', () => $('#exitModal').close());
+$('#exitYes').addEventListener('click', () => {
+  $('#exitModal').close();
+  if (currentSpace?.type === 'PRIVATE') net.leaveRoom();
+  else exitToEntry();
+});
+
+// ---------------- 우클릭(모바일: 길게 누르기) 메뉴
+const PROP_ICONS = [['beer', '🍺', '생맥주'], ['soju', '🍶', '소주잔'], ['highball', '🥃', '하이볼'], ['plate', '🍽️', '안주 접시'], ['none', '✋', '빈손']];
+
+function closeMenu() {
+  $('#ctxMenu').hidden = true;
+}
+
+function openMenu(target, cx, cy) {
+  const menu = $('#ctxMenu');
+  const items = [];
+  const item = (label, run) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.textContent = label;
+    b.addEventListener('click', () => { closeMenu(); run(); });
+    items.push(b);
+  };
+  const title = (text) => { const h = document.createElement('h4'); h.textContent = text; items.push(h); };
+  const line = () => items.push(document.createElement('hr'));
+  const emotes = () => {
+    item('😂 웃기', () => net.act('laugh'));
+    item('👏 박수 치기', () => net.act('clap'));
+    item('💃 춤추기', () => net.act('dance'));
+    item('💤 졸기', () => net.act('sleep'));
+  };
+  const props = () => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    for (const [id, icon, label] of PROP_ICONS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = icon;
+      b.title = label;
+      b.setAttribute('aria-label', `${label} 들기`);
+      b.setAttribute('aria-pressed', String(id === selfProp));
+      b.addEventListener('click', () => { closeMenu(); selfProp = id; net.setProp(id); });
+      row.append(b);
+    }
+    items.push(row);
+  };
+  const mention = (name) => {
+    const input = $('#chatInput');
+    input.value = `${name} `;
+    input.focus();
+  };
+
+  switch (target.kind) {
+    case 'player':
+      title(target.nickname);
+      item('🍻 짠 하기', () => net.act('clink', target.id));
+      item('🍶 한 잔 따라주기', () => net.act('pour', target.id));
+      item('🙌 하이파이브', () => net.act('highfive', target.id));
+      item('👋 인사하기', () => net.act('wave', target.id));
+      line();
+      item('💬 말 걸기', () => mention(`${target.nickname}님,`));
+      if (target.role === 'MASTER') item('🍢 주문하기', () => $('#orderModal').showModal());
+      break;
+    case 'self':
+      title('나');
+      emotes();
+      line();
+      title('손에 들기');
+      props();
+      break;
+    case 'counter':
+      title(target.name);
+      item('🍢 주문하기', () => $('#orderModal').showModal());
+      if (target.mode === 'ALBA') item('💬 말 걸기', () => mention('알바님,'));
+      break;
+    case 'door':
+      title('별실');
+      item('🚪 별실 둘러보기', () => game.goDoor());
+      break;
+    case 'exit':
+      title('나가는 문');
+      item(currentSpace?.type === 'PRIVATE' ? '🚪 홀로 나가기' : '🚪 가게에서 나가기', () => game.goExit());
+      break;
+    default:
+      item('👣 여기로 이동', () => game.walk(target.x, target.y));
+      line();
+      emotes();
+  }
+  menu.replaceChildren(...items);
+  menu.hidden = false;
+  // 화면 밖으로 나가지 않게
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(cx, window.innerWidth - r.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(cy, window.innerHeight - r.height - 8))}px`;
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!$('#ctxMenu').hidden && !$('#ctxMenu').contains(e.target) && e.target !== $('#stage')) closeMenu();
+});
+window.addEventListener('blur', closeMenu);
+
+// ---------------- 키보드: Enter 로 채팅창, Esc 로 닫기
+document.addEventListener('keydown', (e) => {
+  if ($('#game').hidden) return;
+  if (e.key === 'Escape') {
+    closeMenu();
+    if (document.activeElement === $('#chatInput')) $('#chatInput').blur();
+    return;
+  }
+  if (e.key !== 'Enter' || e.isComposing) return;
+  const el = document.activeElement;
+  const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
+  // 메뉴·모달 안의 버튼은 Enter 로 누를 수 있어야 한다. 그 밖(건배 버튼 등에 포커스가 남은 경우)은 채팅창으로.
+  if (typing || el?.closest?.('.ctx-menu') || document.querySelector('dialog[open]')) return;
+  e.preventDefault();
+  $('#chatInput').focus();
+});
+
 // ---------------- 마스터 주문서
 function addOrder(o) {
   if (document.querySelector(`[data-order="${CSS.escape(o.orderId)}"]`)) return;
@@ -365,7 +554,7 @@ function showDish(d) {
   logChat(d.by, `${d.nickname}님께 ${d.dish.name} 서빙!`, 'npc');
 }
 
-$('#reenterBtn').addEventListener('click', () => location.reload());
+$('#reenterBtn').addEventListener('click', () => { leaving = true; location.reload(); });
 
 function save(v) { try { localStorage.setItem('donghof.profile', JSON.stringify(v)); } catch { /* noop */ } }
 function loadSaved() { try { return JSON.parse(localStorage.getItem('donghof.profile')); } catch { return null; } }
@@ -373,4 +562,11 @@ function loadSaved() { try { return JSON.parse(localStorage.getItem('donghof.pro
 buildChips();
 syncPicker();
 refreshStatus();
-requestAnimationFrame(previewLoop);
+const saved = loadSession();
+if (saved && !inviteCode && !masterMode) {
+  // 새로고침 복귀: 같은 자리, 같은 공간으로
+  startGame({ token: saved.token, spaceId: saved.spaceId, transport: 'ws',
+    resume: Number.isFinite(saved.x) ? { x: saved.x, y: saved.y, prop: saved.prop } : null }, saved.invite, true);
+} else {
+  requestAnimationFrame(previewLoop);
+}

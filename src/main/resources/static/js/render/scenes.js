@@ -13,6 +13,9 @@ export class Scene {
     this.bg = null;
     this.fg = null;
     this.door = kind === 'HALL' ? { x: 1120, y: 330, w: 70, h: 150 } : null;
+    // 나가는 문(왼쪽 벽): 홀에서는 가게 밖으로, 별실에서는 홀로. 화면 아래쪽은 채팅 바에 가려서 쓰지 않는다.
+    this.exit = kind === 'HALL' ? { x: 10, y: 330, w: 70, h: 150 } : { x: 8, y: 196, w: 46, h: 118 };
+    this.counterZone = kind === 'HALL' ? { x: 250, y: 150, w: 700, h: 130 } : null;
     this.counterSpot = kind === 'HALL' ? { x: 600, y: 236 } : null;
     this.lanterns = kind === 'HALL'
       ? [[150, 70], [282, 60], [918, 60], [1050, 70]]
@@ -31,6 +34,21 @@ export class Scene {
   hitDoor(x, y) {
     const d = this.door;
     return !!d && x >= d.x - 20 && x <= d.x + d.w && y >= d.y && y <= d.y + d.h + 60;
+  }
+
+  hitExit(x, y) {
+    const e = this.exit;
+    return x >= e.x && x <= e.x + e.w + 20 && y >= e.y && y <= e.y + e.h + 60;
+  }
+
+  /** 나가는 문 앞에 서는 자리 */
+  exitSpot() {
+    return { x: this.exit.x + this.exit.w + 30, y: this.exit.y + this.exit.h + 20 };
+  }
+
+  hitCounter(x, y) {
+    const c = this.counterZone;
+    return !!c && x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h;
   }
 
   drawBackground(ctx) {
@@ -126,6 +144,22 @@ function roundTable(g, x, y) {
   g.beginPath(); g.ellipse(x, y - 1, 14, 7, 0, 0, Math.PI * 2); g.fill();
 }
 
+/** 미닫이문. sign 색으로 별실(붉은색)과 나가는 문(남색)을 구분한다. */
+function slidingDoor(g, d, label, sign) {
+  g.fillStyle = '#2a1a10'; g.fillRect(d.x - 6, d.y - 6, d.w + 12, d.h + 6);
+  g.fillStyle = '#e9dcc0'; g.fillRect(d.x, d.y, d.w, d.h);
+  g.strokeStyle = WOOD_DARK; g.lineWidth = 3;
+  for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(d.x, d.y + (d.h / 4) * i); g.lineTo(d.x + d.w, d.y + (d.h / 4) * i); g.stroke(); }
+  g.beginPath(); g.moveTo(d.x + d.w / 2, d.y); g.lineTo(d.x + d.w / 2, d.y + d.h); g.stroke();
+  g.fillStyle = sign; g.fillRect(d.x - 4, d.y - 2, d.w + 8, Math.min(40, d.h * 0.3));
+  g.fillStyle = '#f4ead6';
+  g.font = `bold ${d.w < 60 ? 12 : 16}px "Noto Serif KR", serif`;
+  g.textAlign = 'center';
+  g.fillText(label, d.x + d.w / 2, d.y + Math.min(40, d.h * 0.3) / 2 + 5);
+  g.fillStyle = 'rgba(255,200,120,0.15)';
+  g.fillRect(d.x - 10, d.y + d.h, d.w + 40, 50);
+}
+
 function drawHall(g, s) {
   const { width: W, height: H } = s;
   g.fillStyle = '#1a1020'; g.fillRect(0, 0, W, H);
@@ -174,27 +208,11 @@ function drawHall(g, s) {
   // 맥주 박스
   for (let i = 0; i < 3; i++) {
     g.fillStyle = i % 2 ? '#2f6f4f' : '#3a8060';
-    g.fillRect(40, 240 + i * 26, 70, 24);
-    g.strokeStyle = '#173a28'; g.strokeRect(40, 240 + i * 26, 70, 24);
+    g.fillRect(140, 240 + i * 26, 70, 24);
+    g.strokeStyle = '#173a28'; g.strokeRect(140, 240 + i * 26, 70, 24);
   }
-  // 별실 문
-  const d = s.door;
-  g.fillStyle = '#2a1a10'; g.fillRect(d.x - 6, d.y - 6, d.w + 12, d.h + 6);
-  g.fillStyle = '#e9dcc0'; g.fillRect(d.x, d.y, d.w, d.h);
-  g.strokeStyle = WOOD_DARK; g.lineWidth = 3;
-  for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(d.x, d.y + (d.h / 4) * i); g.lineTo(d.x + d.w, d.y + (d.h / 4) * i); g.stroke(); }
-  g.beginPath(); g.moveTo(d.x + d.w / 2, d.y); g.lineTo(d.x + d.w / 2, d.y + d.h); g.stroke();
-  g.fillStyle = '#7a1f1a'; g.fillRect(d.x - 4, d.y - 2, d.w + 8, 40);
-  g.fillStyle = '#f4ead6';
-  g.font = 'bold 16px "Noto Serif KR", serif';
-  g.fillText('별 실', d.x + d.w / 2, d.y + 25);
-  g.fillStyle = 'rgba(255,200,120,0.15)';
-  g.fillRect(d.x - 30, d.y + d.h, d.w + 40, 50);
-  // 입구 표시
-  g.fillStyle = 'rgba(255,220,160,0.08)'; g.fillRect(500, H - 30, 200, 30);
-  g.fillStyle = 'rgba(255,230,190,0.5)';
-  g.font = '14px "Noto Sans KR", sans-serif';
-  g.fillText('▲ 입구', 600, H - 10);
+  slidingDoor(g, s.door, '별 실', '#7a1f1a');
+  slidingDoor(g, s.exit, '나가는 문', '#24324f');
   // 등불
   lantern(g, 150, 70, '酒');
   lantern(g, 282, 60, null);
@@ -256,6 +274,7 @@ function drawRoom(g, s) {
   g.fillStyle = '#e8e0cf';
   g.beginPath(); g.ellipse(320, 276, 18, 7, 0, 0, Math.PI * 2); g.fill();
   lantern(g, 320, 60, '宴');
+  slidingDoor(g, s.exit, '홀로', '#24324f');
   g.fillStyle = 'rgba(255,230,190,0.5)';
   g.font = '13px "Noto Sans KR", sans-serif';
   g.textAlign = 'center';

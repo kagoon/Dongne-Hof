@@ -142,3 +142,21 @@ input, select { font: inherit; }
 .menu-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
 .menu-grid button { padding: 12px 6px; border-radius: 12px; border: 1px solid rgba(255,255,255,.15); background: rgba(0,0,0,.25); color: var(--paper); }
 .menu-grid button span { display: block; font-size: 26px; }
+
+/* ---------- 나가기 확인 / 우클릭 메뉴 ---------- */
+.confirm { text-align: center; }
+.confirm-actions { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+.confirm-actions button { flex: 1; }
+.confirm-actions .ghost { border-radius: 12px; padding: 13px 18px; }
+
+.ctx-menu { position: fixed; z-index: 20; min-width: 190px; max-width: 250px; padding: 6px; border-radius: 14px;
+  background: rgba(38,22,48,.97); border: 1px solid rgba(255,179,92,.35); box-shadow: 0 12px 40px rgba(0,0,0,.5);
+  animation: fadein .12s ease-out; }
+.ctx-menu h4 { margin: 4px 8px 6px; font-size: 12px; font-weight: 600; color: var(--lamp); }
+.ctx-menu button { display: block; width: 100%; text-align: left; padding: 9px 10px; border: 0; border-radius: 9px;
+  background: none; color: var(--paper); font-size: 14px; }
+.ctx-menu button:hover, .ctx-menu button:focus-visible { background: rgba(255,179,92,.2); outline: none; }
+.ctx-menu hr { border: 0; border-top: 1px solid rgba(255,255,255,.12); margin: 5px 4px; }
+.ctx-menu .row { display: flex; gap: 2px; padding: 0 2px; }
+.ctx-menu .row button { flex: 1; text-align: center; padding: 8px 0; font-size: 19px; }
+.ctx-menu .row button[aria-pressed="true"] { background: rgba(255,179,92,.3); }

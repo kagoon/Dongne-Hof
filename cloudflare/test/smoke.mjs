@@ -140,6 +140,34 @@ await test('별실 안에서만 채팅·건배가 공유되고, 주문은 알바
   assert.equal(svg.headers.get('content-type'), 'image/svg+xml');
 });
 
+await test('우클릭 상호작용, 소품 바꾸기, 새로고침 복귀', async () => {
+  const a = await enter('짠돌이');
+  const b = await enter('짠순이');
+  const A = await join(a.token, 'hall');
+  const B = await join(b.token, 'hall');
+  A.ws.send(JSON.stringify({ op: 'act', kind: 'clink', targetId: B.snap.self.id }));
+  const act = await waitFor(B.events, 'act');
+  assert.deepEqual([act.kind, act.nickname, act.targetNickname], ['clink', '짠돌이', '짠순이']);
+  A.ws.send(JSON.stringify({ op: 'act', kind: '__proto__' }));
+  A.ws.send(JSON.stringify({ op: 'act', kind: 'clink', targetId: 'p-nobody' }));
+  A.ws.send(JSON.stringify({ op: 'prop', prop: 'sword' }));
+  A.ws.send(JSON.stringify({ op: 'prop', prop: 'highball' }));
+  assert.equal((await waitFor(B.events, 'player.prop')).prop, 'highball');
+  assert.equal(B.events.filter((e) => e.type === 'act').length, 1, '잘못된 요청은 퍼지지 않음');
+  A.ws.send(JSON.stringify({ op: 'move', x: 300, y: 500 }));
+  await waitFor(B.events, 'player.move');
+
+  // 새로고침: 소켓이 끊기고 같은 토큰으로 기억한 자리·소품과 함께 돌아온다
+  A.ws.close();
+  await sleep(200);
+  const back = await join(a.token, 'hall', { resume: { x: 300, y: 500, prop: 'highball' } });
+  assert.deepEqual([back.snap.self.id, back.snap.self.x, back.snap.self.y, back.snap.self.avatar.prop], [A.snap.self.id, 300, 500, 'highball']);
+  const wild = await join(b.token, 'hall', { resume: { x: 1e9, y: -1e9, prop: 'sword' } });
+  assert.deepEqual([wild.snap.self.x, wild.snap.self.y, wild.snap.self.avatar.prop], [1160, 300, 'beer'], '복귀 좌표는 경계 안으로');
+  back.ws.close(); wild.ws.close(); B.ws.close();
+  await sleep(200);
+});
+
 await test('마스터: 인증, 주문서, 서빙, 퇴근 유예', async () => {
   assert.equal((await post('/api/master/login', { secret: 'wrong', nickname: '사장', avatar: AVATAR })).code, 'MASTER_AUTH_FAILED');
   const m = await post('/api/master/login', { secret: MASTER_SECRET, nickname: '사장', avatar: AVATAR });

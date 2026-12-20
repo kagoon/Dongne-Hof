@@ -9,7 +9,7 @@
 // 전송:   이 공간에 연결된 소켓에만 보낸다. 방을 나간 사람은 소켓이 닫혔으므로 엿들을 수 없다.
 import { DurableObject } from 'cloudflare:workers';
 import {
-  Buckets, GEOMETRY, HALL_ID, RULES, VenueError, b64url, clamp, clean, dishKey, errorView,
+  ACTS, Buckets, GEOMETRY, HALL_ID, PROPS, RULES, VenueError, b64url, clamp, clean, dishKey, errorView,
   randomId, sha256, timingSafeEqual, verifyToken,
 } from './util.js';
 import { ALBA_NAME, alba, generateDish } from './dish.js';
@@ -29,6 +29,7 @@ export class Space extends DurableObject {
     this.moveBuckets = new Buckets(10, 8);
     this.chatBuckets = new Buckets(4, 1);
     this.actionBuckets = new Buckets(3, 0.2);
+    this.actBuckets = new Buckets(4, 0.7);
     this.lastCheers = new Map();
     this.pwFails = new Map();
     this.roomFails = { n: 0, lockedUntil: 0 };
@@ -113,6 +114,8 @@ export class Space extends DurableObject {
         case 'move': return this.#move(ws, att, msg);
         case 'chat': return this.#chat(ws, att, msg);
         case 'cheers': return this.#cheers(att);
+        case 'act': return this.#act(att, msg);
+        case 'prop': return this.#prop(ws, att, msg);
         case 'order': return await this.#order(ws, att, msg);
         case 'master.serve': return await this.#serve(ws, att, msg);
         default: throw new VenueError('BAD_REQUEST');
@@ -211,10 +214,16 @@ export class Space extends DurableObject {
     const geo = GEOMETRY[meta.type];
     const [minX, minY, maxX, maxY] = geo.bounds;
     const [sx, sy, spread] = geo.spawn;
+    // 새로고침 복귀: 클라이언트가 기억한 자리로(경계 안으로 클램프). 소품을 바꿨으면 그것도 유지.
+    const resume = msg.resume && Number.isFinite(msg.resume.x) && Number.isFinite(msg.resume.y) ? msg.resume : null;
+    const floorMinY = isMaster ? geo.counterMinY : minY;
+    const avatar = resume && PROPS.has(resume.prop) ? { ...claims.a, prop: resume.prop } : claims.a;
+    let x = isMaster ? COUNTER_SPOT[0] : sx + (Math.random() * 2 - 1) * spread;
+    let y = isMaster ? COUNTER_SPOT[1] : sy + (Math.random() * 2 - 1) * 30;
+    if (resume) { x = resume.x; y = resume.y; }
     const att = {
-      auth: true, id: claims.id, n: claims.n, a: claims.a, r: claims.r,
-      x: isMaster ? COUNTER_SPOT[0] : Math.round(clamp(sx + (Math.random() * 2 - 1) * spread, minX, maxX)),
-      y: isMaster ? COUNTER_SPOT[1] : Math.round(clamp(sy + (Math.random() * 2 - 1) * 30, minY, maxY)),
+      auth: true, id: claims.id, n: claims.n, a: avatar, r: claims.r,
+      x: Math.round(clamp(x, minX, maxX)), y: Math.round(clamp(y, floorMinY, maxY)),
     };
     ws.serializeAttachment(att);
     if (existing) {
@@ -245,7 +254,7 @@ export class Space extends DurableObject {
     } else if (isMaster) {
       // 재접속한 마스터에게 밀린 주문서를 다시 보여 준다
       for (const o of (await this.ctx.storage.list({ prefix: 'order:' })).values()) this.#send(ws, 'order.new', o);
-    } else if (!existing && !(await this.ctx.storage.get('counter'))) {
+    } else if (!existing && !resume && !(await this.ctx.storage.get('counter'))) {
       this.#send(ws, 'npc.say', { name: ALBA_NAME, text: alba.greet(att.n) });
     }
   }
@@ -280,6 +289,7 @@ export class Space extends DurableObject {
     if (this.#findSocket(att.id, ws)) return;   // 같은 사람이 다른 소켓으로 이미 들어와 있음
     this.moveBuckets.drop(att.id);
     this.chatBuckets.drop(att.id);
+    this.actBuckets.drop(att.id);
     this.lastCheers.delete(att.id);
     this.#broadcast('player.leave', { id: att.id }, ws);
 
@@ -334,6 +344,30 @@ export class Space extends DurableObject {
     if (now - (this.lastCheers.get(att.id) ?? 0) < RULES.cheersCooldownMs) throw new VenueError('RATE_LIMITED');
     this.lastCheers.set(att.id, now);
     this.#broadcast('cheers', { id: att.id, nickname: att.n });
+  }
+
+  /** 우클릭 상호작용: 인사·짠·따라주기·하이파이브(대상 있음), 웃기·박수·춤·졸기(혼자) */
+  #act(att, msg) {
+    const spec = Object.hasOwn(ACTS, msg.kind) ? ACTS[msg.kind] : null;
+    if (!spec) throw new VenueError('BAD_REQUEST');
+    if (!this.actBuckets.take(att.id)) throw new VenueError('RATE_LIMITED');
+    const data = { id: att.id, nickname: att.n, kind: msg.kind };
+    if (spec.targeted) {
+      const target = typeof msg.targetId === 'string' ? this.#findPlayer(msg.targetId) : null;
+      if (!target || target.id === att.id) return;   // 그새 나갔으면 조용히 무시
+      data.targetId = target.id;
+      data.targetNickname = target.n;
+    }
+    this.#broadcast('act', data);
+  }
+
+  /** 손에 든 소품 바꾸기 */
+  #prop(ws, att, msg) {
+    if (!PROPS.has(msg.prop)) throw new VenueError('INVALID_AVATAR');
+    if (!this.actBuckets.take(att.id)) throw new VenueError('RATE_LIMITED');
+    att.a = { ...att.a, prop: msg.prop };
+    ws.serializeAttachment(att);
+    this.#broadcast('player.prop', { id: att.id, prop: msg.prop });
   }
 
   async #order(ws, att, msg) {

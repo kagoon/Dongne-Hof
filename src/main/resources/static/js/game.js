@@ -28,9 +28,19 @@ export class Game {
     this.dpr = 1;
     this.time = 0;
     this.last = performance.now();
-    this.pendingDoor = false;
+    this.pendingAction = null;     // 걸어가서 도착하면 실행: 'door' | 'exit'
+    this.touch = null;
 
-    canvas.addEventListener('pointerdown', (e) => this.#onPointer(e));
+    canvas.addEventListener('pointerdown', (e) => this.#onPointerDown(e));
+    canvas.addEventListener('pointerup', (e) => this.#onPointerUp(e));
+    canvas.addEventListener('pointercancel', () => this.#clearTouch());
+    canvas.addEventListener('pointermove', (e) => {
+      if (this.touch && Math.hypot(e.clientX - this.touch.x, e.clientY - this.touch.y) > 12) this.#clearTouch();
+    });
+    canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      this.#context(e.clientX, e.clientY);
+    });
     window.addEventListener('resize', () => this.resize());
     this.resize();
     requestAnimationFrame((t) => this.#frame(t));
@@ -71,6 +81,13 @@ export class Game {
         return;
       }
       case 'cheers': return this.#cheers(d);
+      case 'act': return this.#act(d);
+      case 'player.prop': {
+        const e = this.entities.get(d.id);
+        if (e) e.avatar = { ...e.avatar, prop: d.prop };
+        if (d.id === this.selfId) this.hooks.onSelfProp?.(d.prop);
+        return;
+      }
       case 'counter':
         this.counter = d;
         this.npc.nickname = d.name;
@@ -110,7 +127,7 @@ export class Game {
       id: p.id, nickname: p.nickname, avatar: p.avatar, role: p.role,
       x: p.x, y: p.y, tx: p.x, ty: p.y,
       dir: 'down', moving: false, t: Math.random() * 10,
-      bubble: null, cheersUntil: 0, dish: null,
+      bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, dish: null,
     };
   }
 
@@ -131,6 +148,55 @@ export class Game {
     clink(0);
     clink(0.12);
     this.hooks.onChatLog?.(d.nickname, '🍻 건배를 외쳤다!', 'system');
+  }
+
+  /** 우클릭 상호작용 연출 */
+  #act(d) {
+    const now = performance.now();
+    const a = this.entities.get(d.id);
+    const t = d.targetId ? this.entities.get(d.targetId) : null;
+    if (!a) return;
+    const face = (from, to) => { from.dir = Math.abs(to.x - from.x) > 6 ? (to.x < from.x ? 'left' : 'right') : from.dir; };
+    const emote = (e, text, ms = 2200) => { e.emote = { text, from: now, until: now + ms }; };
+    const fly = (text) => this.particles.push({ fly: true, text, x0: a.x, y0: a.y - 60, x1: t.x, y1: t.y - 60, life: 0.7, max: 0.7 });
+    const you = d.targetId === this.selfId;
+    const to = you ? '나' : `${d.targetNickname}님`;
+    let line = null;
+    switch (d.kind) {
+      case 'wave':
+        if (!t) return;
+        face(a, t); emote(a, '👋'); fly('👋'); pop();
+        line = `${to}에게 인사했어요 👋`;
+        break;
+      case 'clink':
+        if (!t) return;
+        face(a, t); face(t, a);
+        a.cheersUntil = t.cheersUntil = now + CHEERS_MS;
+        for (let k = 0; k < 14; k++) this.#spark((a.x + t.x) / 2, (a.y + t.y) / 2 - 70);
+        emote(a, '🍻', 1600); emote(t, '🍻', 1600);
+        clink(0);
+        line = `${to}와 짠! 🍻`;
+        break;
+      case 'pour':
+        if (!t) return;
+        face(a, t); fly('🍶'); emote(t, '🍺+1'); pop();
+        line = `${to}에게 한 잔 따라줬어요 🍶`;
+        break;
+      case 'highfive':
+        if (!t) return;
+        face(a, t); face(t, a);
+        a.cheersUntil = t.cheersUntil = now + 700;
+        this.particles.push({ fly: true, text: '🙌', x0: (a.x + t.x) / 2, y0: (a.y + t.y) / 2 - 70, x1: (a.x + t.x) / 2, y1: (a.y + t.y) / 2 - 110, life: 0.9, max: 0.9 });
+        pop();
+        line = `${to}와 하이파이브! 🙌`;
+        break;
+      case 'laugh': emote(a, '😂', 2600); line = '크게 웃었어요 😂'; break;
+      case 'clap': emote(a, '👏', 2600); pop(); line = '박수를 쳤어요 👏'; break;
+      case 'sleep': emote(a, '💤', 4000); line = '꾸벅꾸벅 졸아요 💤'; break;
+      case 'dance': emote(a, '🎶', 3600); a.danceUntil = now + 3600; line = '신나게 춤을 춰요 💃'; break;
+      default: return;
+    }
+    this.hooks.onChatLog?.(d.nickname, line, you ? 'npc' : 'system');
   }
 
   #dish(d) {
@@ -159,35 +225,109 @@ export class Game {
 
   // ------------------------------------------------------------ 입력
 
-  #onPointer(e) {
-    if (!this.space) return;
+  #toWorld(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const wx = (sx - rect.width / 2) / this.cam.scale + this.cam.x;
-    const wy = (sy - rect.height / 2) / this.cam.scale + this.cam.y;
-    const me = this.entities.get(this.selfId);
-    if (!me) return;
+    return {
+      x: (clientX - rect.left - rect.width / 2) / this.cam.scale + this.cam.x,
+      y: (clientY - rect.top - rect.height / 2) / this.cam.scale + this.cam.y,
+    };
+  }
 
-    if (this.scene.hitDoor(wx, wy)) {
-      const door = this.scene.door;
-      const target = { x: door.x - 30, y: door.y + door.h + 20 };
-      if (Math.hypot(me.x - target.x, me.y - target.y) < 90) {
-        this.hooks.onDoor?.();
-      } else {
-        this.pendingDoor = true;
-        this.#walkTo(me, target.x, target.y);
-      }
-      this.#ripple(target.x, target.y);
+  // 마우스: 왼쪽 버튼은 누르는 즉시 이동, 오른쪽 버튼은 contextmenu 이벤트가 메뉴를 연다.
+  // 터치: 짧게 탭하면 이동, 길게 누르면 우클릭 메뉴.
+  #onPointerDown(e) {
+    if (!this.space) return;
+    if (e.pointerType === 'touch') {
+      const { clientX: x, clientY: y } = e;
+      this.#clearTouch();
+      this.touch = { x, y, timer: setTimeout(() => { this.touch = null; this.#context(x, y); }, 480) };
       return;
     }
-    this.pendingDoor = false;
+    if (e.button === 0) this.#primary(e.clientX, e.clientY);
+  }
+
+  #onPointerUp(e) {
+    if (e.pointerType !== 'touch' || !this.touch) return;
+    const { x, y } = this.touch;
+    this.#clearTouch();
+    this.#primary(x, y);
+  }
+
+  #clearTouch() {
+    if (this.touch) clearTimeout(this.touch.timer);
+    this.touch = null;
+  }
+
+  #primary(clientX, clientY) {
+    this.hooks.onPrimary?.();
+    const me = this.entities.get(this.selfId);
+    if (!me) return;
+    const { x: wx, y: wy } = this.#toWorld(clientX, clientY);
+    if (this.scene.hitDoor(wx, wy)) return this.goDoor();
+    if (this.scene.hitExit(wx, wy)) return this.goExit();
+    this.walk(wx, wy);
+  }
+
+  /** 우클릭(길게 누르기) 대상 판정 → 메뉴는 main.js 가 그린다 */
+  #context(clientX, clientY) {
+    if (!this.space) return;
+    const { x, y } = this.#toWorld(clientX, clientY);
+    let target = { kind: 'floor', x, y };
+    let hit = null;
+    for (const e of this.entities.values()) {
+      if (Math.abs(x - e.x) < 22 && y > e.y - 84 && y < e.y + 10 && (!hit || e.y > hit.y)) hit = e;
+    }
+    if (hit) {
+      target = { kind: hit.id === this.selfId ? 'self' : 'player', id: hit.id, nickname: hit.nickname, role: hit.role };
+    } else if (this.scene.hitDoor(x, y)) {
+      target = { kind: 'door' };
+    } else if (this.scene.hitExit(x, y)) {
+      target = { kind: 'exit' };
+    } else if (this.scene.hitCounter(x, y)) {
+      target = { kind: 'counter', name: this.counter.name, mode: this.counter.mode };
+    }
+    this.hooks.onContext?.(target, clientX, clientY);
+  }
+
+  /** 바닥의 한 지점으로 걷기(경계는 서버가 다시 확인) */
+  walk(wx, wy) {
+    const me = this.entities.get(this.selfId);
+    if (!me) return;
+    this.pendingAction = null;
     const [minX, minY, maxX, maxY] = this.space.bounds;
     const floorMinY = me.role === 'MASTER' && this.space.type === 'HALL' ? 232 : minY;
     const tx = Math.max(minX, Math.min(maxX, wx));
     const ty = Math.max(floorMinY, Math.min(maxY, wy));
     this.#walkTo(me, tx, ty);
     this.#ripple(tx, ty);
+  }
+
+  goDoor() {
+    const door = this.scene.door;
+    if (door) this.#approach({ x: door.x - 30, y: door.y + door.h + 20 }, 'door');
+  }
+
+  goExit() {
+    this.#approach(this.scene.exitSpot(), 'exit');
+  }
+
+  /** 가까이 있으면 바로, 멀면 걸어가서 도착했을 때 실행 */
+  #approach(spot, action) {
+    const me = this.entities.get(this.selfId);
+    if (!me) return;
+    if (Math.hypot(me.x - spot.x, me.y - spot.y) < 60) {
+      this.pendingAction = null;
+      this.#fire(action);
+      return;
+    }
+    this.pendingAction = action;
+    this.#walkTo(me, spot.x, spot.y);
+    this.#ripple(spot.x, spot.y);
+  }
+
+  #fire(action) {
+    if (action === 'door') this.hooks.onDoor?.();
+    if (action === 'exit') this.hooks.onExit?.();
   }
 
   #walkTo(me, x, y) {
@@ -244,9 +384,10 @@ export class Game {
     }
     this.npc.t += dt;
     const me = this.entities.get(this.selfId);
-    if (me && this.pendingDoor && !me.moving) {
-      this.pendingDoor = false;
-      this.hooks.onDoor?.();
+    if (me && this.pendingAction && !me.moving) {
+      const action = this.pendingAction;
+      this.pendingAction = null;
+      this.#fire(action);
     }
     // 카메라 추적(월드 경계로 클램프)
     if (me && this.space) {
@@ -260,7 +401,7 @@ export class Game {
     }
     for (const p of this.particles) {
       p.life -= dt;
-      if (!p.ripple) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; }
+      if (!p.ripple && !p.fly) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; }
     }
     this.particles = this.particles.filter((p) => p.life > 0);
   }
@@ -296,6 +437,15 @@ export class Game {
         ctx.strokeStyle = `rgba(255,220,150,${1 - k})`;
         ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(p.x, p.y, 6 + k * 18, 3 + k * 7, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (p.fly) {
+        const k = 1 - p.life / p.max;
+        const fx = p.x0 + (p.x1 - p.x0) * k;
+        const fy = p.y0 + (p.y1 - p.y0) * k - Math.sin(k * Math.PI) * 34;
+        ctx.font = '22px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.globalAlpha = Math.min(1, p.life * 4);
+        ctx.fillText(p.text, fx, fy);
+        ctx.globalAlpha = 1;
       } else {
         ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
         ctx.fillStyle = p.color;
@@ -311,8 +461,13 @@ export class Game {
 
   #drawEntity(e, now) {
     const anim = e.cheersUntil > now ? 'cheers' : e.moving ? 'walk' : 'idle';
-    const dir = anim === 'cheers' && e.dir === 'up' ? 'down' : e.dir;
-    this.renderer.draw(this.ctx, e.avatar, e.x, e.y, { dir, anim, t: e.t });
+    let dir = anim === 'cheers' && e.dir === 'up' ? 'down' : e.dir;
+    let y = e.y;
+    if (e.danceUntil > now && !e.moving) {       // 춤: 방향을 돌리며 통통 뛴다
+      dir = ['down', 'left', 'up', 'right'][Math.floor(e.t * 5) % 4];
+      y -= Math.abs(Math.sin(e.t * 10)) * 7;
+    }
+    this.renderer.draw(this.ctx, e.avatar, e.x, y, { dir, anim, t: e.t });
     if (e.dish && e.dish.until > now) this.#drawDish(e);
   }
 
@@ -343,6 +498,16 @@ export class Game {
     ctx.fillStyle = isMe || e.role === 'NPC' ? '#2a1408' : '#fff4e2';
     ctx.fillText(label, e.x, e.y + 18);
 
+    if (e.emote && e.emote.until > now) {
+      const k = (now - e.emote.from) / (e.emote.until - e.emote.from);
+      ctx.font = 'bold 24px sans-serif';
+      ctx.globalAlpha = k > 0.8 ? (1 - k) * 5 : 1;
+      ctx.fillStyle = '#fff3c4';
+      ctx.fillText(e.emote.text, e.x + 20, e.y - 78 - k * 16);
+      ctx.globalAlpha = 1;
+    } else if (e.emote) {
+      e.emote = null;
+    }
     if (e.bubble && e.bubble.until > now) {
       drawBubble(ctx, e.bubble.text, e.x, e.y - 86);
     } else if (e.bubble) {

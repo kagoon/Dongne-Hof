@@ -73,7 +73,7 @@
 
     <form id="chatForm" class="hud-bottom" autocomplete="off">
       <button type="button" id="cheersBtn" class="round">🍻<small>건배</small></button>
-      <input id="chatInput" maxlength="80" placeholder="말 걸기… (알바님~ 도 돼요)" enterkeyhint="send">
+      <input id="chatInput" maxlength="80" placeholder="Enter 로 말 걸기…" enterkeyhint="send">
       <button type="submit" class="round send">↑</button>
       <button type="button" id="orderBtn" class="round">🍢<small>주문</small></button>
     </form>
@@ -107,6 +107,19 @@
     </form>
     <p class="hint">처음 주문하는 요리는 주방(AI)이 새로 만들어요. 한 번 만든 요리는 다음부터 바로 나와요.</p>
   </dialog>
+
+  <!-- ============ 나가기 확인 ============ -->
+  <dialog id="exitModal" class="modal confirm">
+    <h2 id="exitTitle">나가시겠어요?</h2>
+    <p id="exitText"></p>
+    <div class="confirm-actions">
+      <button id="exitNo" class="ghost" type="button">아니오</button>
+      <button id="exitYes" class="primary" type="button">예, 나갈게요</button>
+    </div>
+  </dialog>
+
+  <!-- ============ 우클릭(길게 누르기) 메뉴 ============ -->
+  <div id="ctxMenu" class="ctx-menu" role="menu" hidden></div>
 
   <!-- ============ 연결 끊김 ============ -->
   <dialog id="disconnectModal" class="modal">
