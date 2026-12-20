@@ -5,7 +5,7 @@
 // 아틀라스: /assets/characters/characters.webp + characters.json
 //   { scale, faces:'left', guests:[id], masters:[id], staff:[id], frames:{ id:{x,y,w,h,ax,face?} } }
 //   ax = 발 중심의 x(프레임 안), faces/face = 그림이 원래 보는 방향
-//   걷기 그림이 있는 캐릭터: frames[id].walk = [프레임 4개], walkFace = 걷기 그림이 보는 방향.
+//   걷기 그림이 있는 캐릭터: frames[id].walk = [프레임 4개 또는 8개], walkFace = 걷기 그림이 보는 방향.
 //   걷기 프레임의 s = 저해상도 그림을 서 있는 그림 크기에 맞추는 추가 배율(없으면 1).
 //   없으면 서 있는 그림을 통통 튀겨서 걷는다.
 // 캐릭터를 추가하려면 그림을 잘라 아틀라스에 넣고 json 에 등록하면 된다(서버 화이트리스트도 함께).
@@ -63,7 +63,8 @@ export class CharacterSource {
     const s = this.meta.scale;
     // 걷기 그림이 있으면 걷는 동안 그 프레임을 차례로 보여 준다
     const steps = pose.anim === 'walk' ? base.walk : null;
-    const f = steps ? steps[Math.floor(pose.t * WALK_FPS) % steps.length] : base;
+    // 컷 수가 많아도 한 걸음에 걸리는 시간은 같게: 8컷이면 두 배 빠르게 넘긴다
+    const f = steps ? steps[Math.floor(pose.t * WALK_FPS * (steps.length / 4)) % steps.length] : base;
     const artLeft = ((steps ? base.walkFace : base.face) ?? this.meta.faces ?? 'left') === 'left';
     const lookLeft = pose.flip == null ? artLeft : pose.flip;
     const mirrored = lookLeft !== artLeft;
