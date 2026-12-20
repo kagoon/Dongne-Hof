@@ -10,6 +10,8 @@ import {
 
 const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PASSWORD_RE = /^\d{4}$/;
+const RESERVE_MS = 30_000;   // 토큰을 받고 실제로 들어오기까지 캐릭터를 잡아 두는 시간
+const RELEASE_MS = 8_000;    // 나간 뒤 캐릭터를 풀어 주기까지의 여유(새로고침·재접속 동안 남이 가져가지 않게)
 
 export class Lobby extends DurableObject {
   constructor(ctx, env) {
@@ -48,11 +50,50 @@ export class Lobby extends DurableObject {
         id: randomId('p-'), n: nickname, a: look, r: role,
         exp: Date.now() + RULES.tokenTtlMs,
       };
+      // 손님 캐릭터는 가게 전체(홀+별실)에서 한 명만 쓴다. 확인과 예약 사이에 await 가 없어야 둘이 동시에 못 잡는다.
+      if (role !== 'MASTER' && look.sprite) {
+        const taken = await this.#taken();
+        if (alive(taken[look.sprite])) throw new VenueError('CHARACTER_TAKEN');
+        taken[look.sprite] = { pid: claims.id, spaces: [], until: Date.now() + RESERVE_MS, since: Date.now() };
+        await this.ctx.storage.put('taken', taken);
+      }
       return { playerId: claims.id, token: await signToken(await this.signingKey(), claims) };
     } catch (e) {
       if (e instanceof VenueError) return fail(e.code);
       throw e;
     }
+  }
+
+  /** 지금 누군가 쓰고 있어서 고를 수 없는 손님 캐릭터 */
+  async takenSprites() {
+    const taken = await this.#taken();
+    return Object.keys(taken).filter((k) => alive(taken[k]));
+  }
+
+  /**
+   * 공간이 손님의 입장·퇴장을 알려 온다. 입장인데 그 캐릭터를 이미 다른 사람이 쓰고 있으면 false.
+   * (자리를 오래 비웠다 돌아온 사이에 남이 같은 캐릭터로 들어온 경우)
+   */
+  async presence(pid, sprite, spaceId, joined) {
+    const taken = await this.#taken();
+    const cur = taken[sprite];
+    if (joined) {
+      if (cur && cur.pid !== pid && alive(cur)) return false;
+      const spaces = cur?.pid === pid ? cur.spaces.filter((s) => s !== spaceId) : [];
+      taken[sprite] = { pid, spaces: [...spaces, spaceId], until: 0, since: Date.now() };
+    } else {
+      if (!cur || cur.pid !== pid) return true;
+      cur.spaces = cur.spaces.filter((s) => s !== spaceId);
+      if (cur.spaces.length === 0) cur.until = Date.now() + RELEASE_MS;
+    }
+    for (const k of Object.keys(taken)) if (!alive(taken[k])) delete taken[k];
+    await this.ctx.storage.put('taken', taken);
+    return true;
+  }
+
+  async #taken() {
+    this.takenCache ??= (await this.ctx.storage.get('taken')) ?? {};
+    return this.takenCache;
   }
 
   /** IP당 분당 5회 */
@@ -132,4 +173,12 @@ export class Lobby extends DurableObject {
     }
     throw new Error('invite code space exhausted');
   }
+}
+
+/** 캐릭터 점유가 유효한가: 어느 공간엔가 들어와 있거나(토큰 수명 안에서), 예약·유예 시간이 남아 있다 */
+function alive(entry) {
+  if (!entry) return false;
+  const now = Date.now();
+  if (entry.spaces.length > 0) return now - entry.since < RULES.tokenTtlMs;
+  return entry.until > now;
 }

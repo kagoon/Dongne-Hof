@@ -175,6 +175,8 @@ input, select { font: inherit; }
   display: grid; place-items: center; aspect-ratio: 1; }
 .char-grid button:hover { background: rgba(255,179,92,.18); }
 .char-grid button[aria-pressed="true"] { border-color: var(--lamp); background: rgba(255,179,92,.28); }
+.char-grid button:disabled { opacity: .28; filter: grayscale(1); cursor: not-allowed; background: rgba(0,0,0,.25); }
+.pick-note { margin: 6px 2px 0; font-size: 12px; opacity: .75; }
 .char-grid canvas { max-width: 100%; height: auto; image-rendering: auto; }
 
 /* 세로로 짧은 화면(가로로 넓은 모니터, 가로 모드 폰): 채팅 기록을 줄여 장면을 덜 가린다 */

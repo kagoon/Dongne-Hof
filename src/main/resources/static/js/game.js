@@ -10,6 +10,9 @@ const CHEERS_MS = 1600;
 const DISH_MS = 40_000;          // 서빙된 안주를 다 먹는 데 걸리는 시간
 const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
 const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
+const NPC_HOME = { x: 600, y: 240 };   // 알바의 제자리(카운터 안)
+const NPC_SPEED = 150;
+const COUNTER_ENDS = [212, 988];       // 카운터 양 끝 바깥(알바가 홀로 나오는 길)
 const COUNTER_LINE_Y = 278;
 const BOTTOM_BAR = 66;           // 화면 아래 채팅 바 높이(px). 장면이 그 밑에 깔리지 않게 비워 둔다      // 이보다 위(y 작음)는 카운터 앞판 뒤에 그린다
 
@@ -25,7 +28,8 @@ export class Game {
     this.entities = new Map();
     this.particles = [];
     this.counter = { mode: 'ALBA', name: '알바' };
-    this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', x: 600, y: 240 });
+    this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', ...NPC_HOME });
+    Object.assign(this.npc, { state: 'idle', jobs: [], route: [], waitUntil: 0, retries: 0 });
     this.dishImages = new Map();
     this.cam = { x: 0, y: 0, scale: 1 };
     this.textScale = 1;
@@ -81,8 +85,7 @@ export class Game {
         return;
       }
       case 'npc.say': {
-        const speaker = this.counter.mode === 'ALBA' ? this.npc : null;
-        if (speaker && this.space?.type === 'HALL') this.#say(speaker, d.text, 6500);
+        if (this.#npcVisible()) this.#say(this.npc, d.text, 6500);
         this.hooks.onChatLog?.(d.name, d.text, 'npc');
         return;
       }
@@ -97,6 +100,7 @@ export class Game {
       case 'counter':
         this.counter = d;
         this.npc.nickname = d.name;
+        if (d.mode !== 'ALBA' && this.space?.type === 'HALL') this.#npcReset(true);   // 마스터 출근: 알바는 주방으로
         this.hooks.onCounter?.(d);
         return;
       case 'dish.served': return this.#dish(d);
@@ -114,6 +118,7 @@ export class Game {
     for (const p of d.players) this.entities.set(p.id, this.#makeEntity(p));
     this.counter = d.counter;
     this.npc.nickname = d.counter.name;
+    this.#npcReset(false);
     this.particles = [];
     const me = this.entities.get(this.selfId);
     if (me) { this.cam.x = me.x; this.cam.y = me.y; }
@@ -145,7 +150,7 @@ export class Game {
   #cheers(d) {
     const now = performance.now();
     const all = [...this.entities.values()];
-    if (this.space?.type === 'HALL' && this.counter.mode === 'ALBA') all.push(this.npc);
+    if (this.#npcVisible()) all.push(this.npc);
     all.forEach((e, i) => {
       e.cheersUntil = now + CHEERS_MS + i * 40;
       e.bubble = { text: e.id === d.id ? '건배!! 🍻' : '건배!', until: now + 2200 };
@@ -213,13 +218,140 @@ export class Game {
       img.src = d.dish.imageUrl;
       this.dishImages.set(d.dish.imageUrl, img);
     }
-    if (e) {
-      // 카운터(홀) 또는 화면 위쪽(별실)에서 날아와 머리 위에 놓인다
-      const from = this.space?.type === 'HALL' ? { x: 600, y: 200 } : { x: e.x, y: e.y - 260 };
-      const now = performance.now();
-      e.dish = { img, name: d.dish.name, from, start: now, until: now + DISH_ARRIVE_MS + DISH_MS, bites: 0 };
+    // 알바가 직접 들고 간다: 홀은 알바 근무 중일 때, 별실은 언제나(마스터의 요리도 알바가 나른다)
+    const carried = this.space?.type === 'PRIVATE' || this.counter.mode === 'ALBA';
+    if (e && carried) {
+      this.npc.jobs.push({ d, img });
+      return;
     }
+    // 홀에서 마스터가 낸 요리는 카운터에서 바로 건넨다
+    if (e) this.#putDish(e, img, d.dish.name, { x: 600, y: 200 });
     this.hooks.onDish?.(d);
+  }
+
+  #putDish(e, img, name, from) {
+    const now = performance.now();
+    e.dish = { img, name, from, start: now, until: now + DISH_ARRIVE_MS + DISH_MS, bites: 0 };
+  }
+
+  // ------------------------------------------------------------ 알바: 제자리는 카운터, 주문이 나오면 손님 곁까지 들고 간다
+
+  /** 홀에서는 알바 근무 중일 때 늘 보이고, 별실에서는 서빙하러 들어와 있는 동안만 보인다 */
+  #npcVisible() {
+    if (!this.space) return false;
+    return this.space.type === 'HALL' ? this.counter.mode === 'ALBA' : this.npc.state !== 'idle';
+  }
+
+  /** 제자리로 되돌린다. deliver 면 들고 있던 주문은 그 자리에서 건넨 것으로 친다. */
+  #npcReset(deliver) {
+    const n = this.npc;
+    if (deliver) for (const job of n.jobs) this.#handOver(job, { x: 600, y: 200 });
+    Object.assign(n, { ...NPC_HOME, tx: NPC_HOME.x, ty: NPC_HOME.y, state: 'idle', jobs: [], route: [], moving: false, flip: null, dir: 'down', bubble: null });
+  }
+
+  #handOver(job, from) {
+    const e = this.entities.get(job.d.forId);
+    if (e) this.#putDish(e, job.img, job.d.dish.name, from);
+    this.hooks.onDish?.(job.d);
+    return e;
+  }
+
+  /** 손님 곁(다가가는 쪽 옆자리)까지의 길. 카운터 안에 있으면 카운터 끝으로 돌아 나온다. */
+  #npcRouteTo(e) {
+    const n = this.npc;
+    const [minX, minY, maxX, maxY] = this.space.bounds;
+    const pts = [];
+    let from = { x: n.x, y: n.y };
+    if (this.space.type === 'HALL' && n.y < COUNTER_LINE_Y) {
+      const endX = e.x < NPC_HOME.x ? COUNTER_ENDS[0] : COUNTER_ENDS[1];
+      pts.push({ x: endX, y: n.y }, { x: endX, y: minY + 6 });
+      from = pts[1];
+    }
+    const spot = (side) => ({
+      x: Math.max(minX, Math.min(maxX, e.x + side * 54)),
+      y: Math.max(minY, Math.min(maxY, e.y + 4)),
+    });
+    const side = from.x <= e.x ? -1 : 1;
+    let dest = spot(side);
+    if (this.scene.tableAt(dest.x, dest.y) || Math.abs(dest.x - e.x) < 30) {
+      const other = spot(-side);
+      if (!this.scene.tableAt(other.x, other.y) && Math.abs(other.x - e.x) >= 30) dest = other;
+    }
+    return [...pts, ...this.scene.route(from, dest)];
+  }
+
+  #npcDepart() {
+    const n = this.npc;
+    while (n.jobs.length && !this.entities.get(n.jobs[0].d.forId)) this.#handOver(n.jobs.shift(), null);   // 그새 나간 손님
+    if (!n.jobs.length) return n.state === 'idle' ? undefined : this.#npcReturn();
+    if (this.space.type === 'PRIVATE' && n.state === 'idle') {   // 별실: 문으로 들어온다
+      const door = this.scene.exitSpot();
+      n.x = door.x; n.y = door.y;
+    }
+    n.retries = 0;
+    n.state = 'going';
+    n.route = this.#npcRouteTo(this.entities.get(n.jobs[0].d.forId));
+  }
+
+  #npcReturn() {
+    const n = this.npc;
+    n.state = 'returning';
+    if (this.space.type === 'HALL') {
+      const endX = n.x < NPC_HOME.x ? COUNTER_ENDS[0] : COUNTER_ENDS[1];
+      const gate = { x: endX, y: this.space.bounds[1] + 6 };
+      n.route = [...this.scene.route({ x: n.x, y: n.y }, gate), { x: endX, y: NPC_HOME.y }, { ...NPC_HOME }];
+    } else {
+      n.route = this.scene.route({ x: n.x, y: n.y }, this.scene.exitSpot());
+    }
+  }
+
+  #npcUpdate(dt, now) {
+    const n = this.npc;
+    n.t += dt;
+    if (!this.space || !this.scene) return;
+    if (this.space.type === 'HALL' && this.counter.mode !== 'ALBA') return;
+    if (n.state === 'idle') {
+      if (n.jobs.length) this.#npcDepart();
+      return;
+    }
+    if (n.state === 'serving') {
+      if (now >= n.waitUntil) this.#npcDepart();   // 다음 주문이 있으면 이어서, 없으면 돌아간다
+      return;
+    }
+    const wp = n.route[0];
+    if (wp) {
+      const dx = wp.x - n.x, dy = wp.y - n.y;
+      const dist = Math.hypot(dx, dy);
+      const step = NPC_SPEED * dt;
+      if (dist <= step) { n.x = wp.x; n.y = wp.y; n.route.shift(); }
+      else { n.x += (dx / dist) * step; n.y += (dy / dist) * step; }
+      n.dir = dirFromDelta(dx, dy, n.dir);
+      if (Math.abs(dx) > 4) n.flip = dx < 0;
+      n.moving = true;
+      return;
+    }
+    n.moving = false;
+    if (n.state === 'returning') {
+      Object.assign(n, { state: 'idle', flip: null, dir: 'down' });
+      return;
+    }
+    // 손님 곁에 도착: 그새 자리를 옮겼으면 두 번까지 다시 따라간다
+    const job = n.jobs[0];
+    const e = job && this.entities.get(job.d.forId);
+    if (e && Math.hypot(e.x - n.x, e.y - n.y) > 100 && n.retries < 2) {
+      n.retries++;
+      n.route = this.#npcRouteTo(e);
+      return;
+    }
+    n.jobs.shift();
+    if (e) {
+      n.flip = e.x < n.x;
+      n.dir = n.flip ? 'left' : 'right';
+      this.#say(n, '맛있게 드세요!', 2600);
+    }
+    this.#handOver(job, { x: n.x + (n.flip ? -28 : 28), y: n.y - 70 });
+    n.state = 'serving';
+    n.waitUntil = now + 1200;
   }
 
   #spark(x, y, color) {
@@ -424,7 +556,7 @@ export class Game {
       }
       e.t += dt;
     }
-    this.npc.t += dt;
+    this.#npcUpdate(dt, performance.now());
     const me = this.entities.get(this.selfId);
     if (me && !me.moving) {
       if (me.path?.length) {                 // 경유점 도착 → 다음 구간
@@ -475,8 +607,7 @@ export class Game {
     this.scene.drawBackground(ctx);
     const now = performance.now();
     const list = [...this.entities.values()];
-    const showNpc = this.space.type === 'HALL' && this.counter.mode === 'ALBA';
-    if (showNpc) list.push(this.npc);
+    if (this.#npcVisible()) list.push(this.npc);
     list.sort((a, b) => a.y - b.y);
 
     const behind = list.filter((e) => e.y < COUNTER_LINE_Y && this.space.type === 'HALL');

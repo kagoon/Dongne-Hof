@@ -170,7 +170,7 @@ class WsNet {
 
   #retryLater(lastError) {
     // 토큰 만료·만석처럼 다시 해도 안 될 이유면 바로 포기한다
-    const hopeless = lastError === 'UNAUTHORIZED' || lastError === 'HALL_FULL' || lastError === 'ROOM_FULL';
+    const hopeless = ['UNAUTHORIZED', 'HALL_FULL', 'ROOM_FULL', 'CHARACTER_TAKEN'].includes(lastError);
     if (this.left) return;
     if (hopeless || this.retry >= RETRY_DELAYS.length) {
       this.retry = 0;

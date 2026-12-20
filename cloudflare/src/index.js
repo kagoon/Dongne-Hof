@@ -73,8 +73,9 @@ async function api(request, env, url, path) {
   const ip = request.headers.get('CF-Connecting-IP') ?? 'local';
 
   if (method === 'GET' && path === '/api/status') {
-    const [hall, rooms] = await Promise.all([spaceOf(env, HALL_ID).hallInfo(), lobbyOf(env).roomCount()]);
-    return json({ hall: { count: hall.count, capacity: hall.capacity }, counter: hall.counter, rooms, transport: 'ws',
+    const [hall, rooms, taken] = await Promise.all([
+      spaceOf(env, HALL_ID).hallInfo(), lobbyOf(env).roomCount(), lobbyOf(env).takenSprites()]);
+    return json({ hall: { count: hall.count, capacity: hall.capacity }, counter: hall.counter, rooms, taken, transport: 'ws',
       version: env.APP_VERSION || env.CF_VERSION_METADATA?.id || 'dev',   // APP_VERSION 은 로컬 테스트용
     });
   }

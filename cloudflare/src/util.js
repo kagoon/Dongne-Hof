@@ -46,6 +46,7 @@ const MESSAGES = {
   INVALID_NICKNAME: '닉네임은 1~12자로 입력해 주세요.',
   INVALID_AVATAR: '선택할 수 없는 아바타 파츠예요.',
   HALL_FULL: '홀이 꽉 찼어요. 잠시 후 다시 들러 주세요.',
+  CHARACTER_TAKEN: '방금 다른 손님이 그 캐릭터로 들어왔어요. 다른 캐릭터를 골라 주세요.',
   ROOM_FULL: '이 테이블은 자리가 다 찼어요.',
   ROOM_NOT_FOUND: '방을 찾을 수 없어요. 이미 문을 닫았을 수도 있어요.',
   INVALID_ROOM: '방 이름(1~16자)과 정원(4~6명)을 확인해 주세요.',

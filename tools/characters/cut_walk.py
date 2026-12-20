@@ -12,8 +12,11 @@ _,lab=cv2.connectedComponents(near,connectivity=4)
 border=set(np.unique(np.concatenate([lab[0],lab[-1],lab[:,0],lab[:,-1]])))-{0}
 fg=(~np.isin(lab,list(border))).astype(np.uint8)
 fg=cv2.morphologyEx(fg,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
-k,labels,stats,_=cv2.connectedComponentsWithStats(cv2.dilate(fg,np.ones((13,13),np.uint8)),connectivity=8)
-comps=sorted([i for i in range(1,k) if stats[i][cv2.CC_STAT_AREA]>6000], key=lambda i:stats[i][0])
+# 컷 사이가 좁으면(머리카락·쟁반이 옆 컷에 닿을 듯하면) 덩어리를 묶는 범위를 줄여 가며 4컷을 찾는다
+for grow in (13, 9, 5, 3):
+    k,labels,stats,_=cv2.connectedComponentsWithStats(cv2.dilate(fg,np.ones((grow,grow),np.uint8)),connectivity=8)
+    comps=sorted([i for i in range(1,k) if stats[i][cv2.CC_STAT_AREA]>6000], key=lambda i:stats[i][0])
+    if len(comps)==4: break
 assert len(comps)==4, f'4컷이어야 하는데 {len(comps)}컷을 찾았어요'
 stand=NEW_HEIGHT if is_new else Image.open(f'cut_{cid}.png').height
 s=stand/float(np.median([stats[i][3]-12 for i in comps]))

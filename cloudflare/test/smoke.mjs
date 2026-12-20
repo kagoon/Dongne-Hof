@@ -227,6 +227,36 @@ await test('마스터: 인증, 주문서, 서빙, 퇴근 유예', async () => {
   assert.equal((await waitFor(guest.events, 'dish.served', 3000)).dish.name, '노가리', '밀린 주문은 알바가 이어받음');
 });
 
+await test('캐릭터는 가게 전체에서 한 명만: 선점, 별실 이동, 나가면 풀림', async () => {
+  const pick = (sprite, nickname = '픽') => post('/api/enter', { nickname, avatar: { sprite } });
+  const a = await pick('c31', '먼저');
+  assert.ok(a.token);
+  assert.equal((await pick('c31', '나중')).code, 'CHARACTER_TAKEN', '입장 전이라도 먼저 고른 사람이 잡는다');
+  assert.ok((await get('/api/status')).taken.includes('c31'));
+  const A = await join(a.token, 'hall');
+  assert.ok(A.snap);
+  // 60명이 동시에 같은 캐릭터를 골라도 한 명만 받는다
+  const rush = await Promise.all(Array.from({ length: 12 }, (_, i) => pick('c32', 'r' + i)));
+  assert.equal(rush.filter((r) => r.token).length, 1, '동시에 골라도 한 명만');
+  // 별실로 옮겨도(새 연결 → 이전 연결 닫기) 계속 잡고 있다
+  const room = await post('/api/rooms', { token: a.token, name: '캐릭방', capacity: 4 });
+  const R = await join(a.token, room.roomId, { invite: room.inviteCode });
+  A.ws.close();
+  await sleep(400);
+  assert.equal((await pick('c31')).code, 'CHARACTER_TAKEN', '별실에 있는 동안에도 홀에서 못 고른다');
+  // 새로고침처럼 잠깐 끊겼다 돌아오는 동안에는 남이 못 가져간다
+  R.ws.close();
+  await sleep(1500);
+  assert.equal((await pick('c31')).code, 'CHARACTER_TAKEN', '나간 직후에는 유예');
+  const back = await join(a.token, room.roomId, { invite: room.inviteCode });
+  assert.ok(back.snap, '본인은 같은 캐릭터로 돌아올 수 있다');
+  back.ws.close();
+  await sleep(9000);
+  assert.ok(!(await get('/api/status')).taken.includes('c31'), '완전히 나가면 풀린다');
+  const b = await pick('c31', '다음');
+  assert.ok(b.token, '풀린 캐릭터는 다음 사람이 고른다');
+});
+
 await test('홀 정원 30명: 60명이 동시에 들어와도 정확히 30명', async () => {
   for (const ws of open.splice(0)) ws.close();
   await sleep(500);

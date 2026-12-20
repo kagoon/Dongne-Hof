@@ -202,6 +202,14 @@ export class Space extends DurableObject {
       counter = await this.ctx.storage.get('counter');
     }
     const roomCounter = meta.type === 'PRIVATE' ? await this.#hallCounterView() : null;
+    // 캐릭터 중복 방지: 가게 전체 명부(Lobby)에 이 공간에 들어왔다고 올린다
+    const sprite = !isMaster ? claims.a.sprite : null;
+    if (sprite) {
+      if (!this.#findSocket(claims.id) && this.#guestCount() >= meta.capacity) {
+        throw new VenueError(meta.type === 'HALL' ? 'HALL_FULL' : 'ROOM_FULL');   // 만석이면 명부에 올리지 않는다
+      }
+      if (!(await this.#lobby().presence(claims.id, sprite, meta.id, true))) throw new VenueError('CHARACTER_TAKEN');
+    }
 
     // ---- 여기서부터 입장 확정까지 await 금지 (정원 확인의 원자성) ----
     const existing = this.#findSocket(claims.id);   // 같은 사람이 새 탭으로 들어오면 마지막 연결이 이긴다
@@ -209,6 +217,8 @@ export class Space extends DurableObject {
       const other = this.#masterSocket();
       if (other && other !== existing) throw new VenueError('MASTER_ALREADY_ONLINE');
     } else if (!existing && this.#guestCount() >= meta.capacity) {
+      // 명부 확인을 기다리는 사이에 자리가 찼다 → 올려 둔 것을 지운다(응답을 기다리지 않는다)
+      if (sprite) this.ctx.waitUntil(this.#lobby().presence(claims.id, sprite, meta.id, false).catch(() => {}));
       throw new VenueError(meta.type === 'HALL' ? 'HALL_FULL' : 'ROOM_FULL');
     }
     const geo = GEOMETRY[meta.type];
@@ -295,6 +305,9 @@ export class Space extends DurableObject {
 
     const meta = await this.#meta(null);
     if (!meta) return;
+    if (att.r !== 'MASTER' && att.a?.sprite) {
+      try { await this.#lobby().presence(att.id, att.a.sprite, meta.id, false); } catch (e) { console.warn('presence failed', e); }
+    }
     if (meta.type === 'PRIVATE') {
       await this.#reportCount(meta, ws);
       if (this.#players(ws).length === 0) {
@@ -461,6 +474,10 @@ export class Space extends DurableObject {
   async #key() {
     this.keyBytes ??= await this.env.LOBBY.get(this.env.LOBBY.idFromName('lobby')).signingKey();
     return this.keyBytes;
+  }
+
+  #lobby() {
+    return this.env.LOBBY.get(this.env.LOBBY.idFromName('lobby'));
   }
 
   #hall() {

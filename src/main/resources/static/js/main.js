@@ -26,8 +26,31 @@ let avatar = loadSaved()?.avatar ?? null;
 $('#nickname').value = loadSaved()?.nickname || randomNickname();
 
 function pickCharacter(id) {
-  avatar = { sprite: id };
+  avatar = id ? { sprite: id } : null;
   document.querySelectorAll('#charGrid button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+}
+
+// 이미 가게에 들어와 있는 캐릭터는 고를 수 없다(한 캐릭터는 한 명만)
+let takenSprites = new Set();
+let entering = false;
+function applyTaken(list) {
+  if (masterMode || !Array.isArray(list)) return;
+  takenSprites = new Set(list);
+  const buttons = [...document.querySelectorAll('#charGrid button')];
+  if (!buttons.length) return;
+  for (const b of buttons) {
+    const taken = takenSprites.has(b.dataset.id);
+    b.disabled = taken;
+    b.title = taken ? '다른 손님이 쓰고 있어요' : '';
+  }
+  const free = buttons.filter((b) => !b.disabled).map((b) => b.dataset.id);
+  if (!avatar?.sprite || takenSprites.has(avatar.sprite)) pickCharacter(free[Math.floor(Math.random() * free.length)] ?? null);
+  $('#randomBtn').hidden = free.length < 2;
+  if (!entering) $('#enterBtn').disabled = free.length === 0;
+  $('#pickNote').hidden = takenSprites.size === 0;
+  $('#pickNote').textContent = free.length === 0
+    ? '지금은 모든 캐릭터가 가게 안에 있어요. 누가 나가면 바로 고를 수 있어요.'
+    : '흐리게 보이는 캐릭터는 다른 손님이 쓰고 있어요.';
 }
 
 async function buildPicker() {
@@ -52,6 +75,7 @@ async function buildPicker() {
   }));
   const saved = avatar?.sprite;
   pickCharacter(ids.includes(saved) ? saved : ids[Math.floor(Math.random() * ids.length)]);
+  applyTaken([...takenSprites]);
 }
 
 // 미리보기: 좌우를 번갈아 보며 걷다가 건배
@@ -78,7 +102,7 @@ function previewLoop(now) {
 }
 
 $('#randomBtn').addEventListener('click', () => {
-  const ids = masterMode ? characters.masters : characters.guests;
+  const ids = (masterMode ? characters.masters : characters.guests).filter((id) => !takenSprites.has(id));
   if (ids.length) pickCharacter(ids[Math.floor(Math.random() * ids.length)]);
 });
 
@@ -87,6 +111,7 @@ async function refreshStatus() {
     const s = await api.status();
     loadedVersion ??= s.version ?? null;
     $('#hallStatus').textContent = `홀 ${s.hall.count}/${s.hall.capacity}명 · 별실 ${s.rooms}개 · ${s.counter.name} 근무중`;
+    applyTaken(s.taken);
   } catch {
     $('#hallStatus').textContent = '가게 문 여는 중…';
   }
@@ -113,9 +138,11 @@ $('#entryForm').addEventListener('submit', async (e) => {
   unlockAudio();
   const btn = $('#enterBtn');
   btn.disabled = true;
+  entering = true;
   $('#entryError').textContent = '';
   const nickname = $('#nickname').value.trim();
   await charactersReady;
+  if (!avatar && characters.ready() && !masterMode) { btn.disabled = false; entering = false; return; }   // 고를 캐릭터가 없음
   avatar ??= randomAvatar();
   try {
     let res;
@@ -133,7 +160,8 @@ $('#entryForm').addEventListener('submit', async (e) => {
   } catch (err) {
     $('#entryError').textContent = err.message;
     btn.disabled = false;
-    refreshStatus();
+    entering = false;
+    await refreshStatus();
   }
 });
 
@@ -269,9 +297,12 @@ function startGame(res, invite = null, resumed = false) {
       requestAnimationFrame(previewLoop);
       return;
     }
+    if (info === 'CHARACTER_TAKEN') clearSession();   // 같은 캐릭터로는 돌아갈 수 없으니 입장 화면에서 다시 고른다
     $('#disconnectText').textContent = info === 'replaced'
       ? '다른 탭에서 같은 자리로 접속했어요.'
-      : '잠깐 자리를 비우셨나 봐요. 다시 들어오시겠어요?';
+      : info === 'CHARACTER_TAKEN'
+        ? '자리를 비운 사이 다른 손님이 같은 캐릭터로 들어왔어요. 다른 캐릭터로 다시 들어와 주세요.'
+        : '잠깐 자리를 비우셨나 봐요. 다시 들어오시겠어요?';
     if (!$('#disconnectModal').open) $('#disconnectModal').showModal();
   }, () => (Number.isFinite(session?.x)
     ? { spaceId: session.spaceId, x: session.x, y: session.y, prop: session.prop } : null));
@@ -279,6 +310,11 @@ function startGame(res, invite = null, resumed = false) {
 }
 
 function onSnapshot(d) {
+  // 홀과 별실의 대화는 따로다: 다른 공간으로 옮기면 이전 공간에서 본 대화를 화면에서 지운다
+  if (currentSpace && currentSpace.id !== d.space.id) {
+    $('#chatLog').replaceChildren();
+    $('#toast').hidden = true;
+  }
   currentSpace = d.space;
   isMaster = d.self.role === 'MASTER';
   selfId = d.self.id;
@@ -647,6 +683,8 @@ function loadSaved() { try { return JSON.parse(localStorage.getItem('donghof.pro
 
 buildPicker();
 refreshStatus();
+// 입장 화면에 머무는 동안 누가 들어오고 나가는지(고를 수 있는 캐릭터) 따라간다
+setInterval(() => { if (!$('#entry').hidden && !document.hidden) refreshStatus(); }, 4000);
 const saved = loadSession();
 if (saved && !inviteCode && !masterMode) {
   // 새로고침 복귀: 같은 자리, 같은 공간으로
