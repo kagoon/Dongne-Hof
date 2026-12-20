@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1a1020">
+  <title>동네호프.io — 링크 하나로 들어오는 심야 호프집</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <!-- ============ 입장 화면 ============ -->
+  <section id="entry" class="screen">
+    <div class="entry-card">
+      <header class="brand">
+        <div class="noren"><span>深夜</span><span>食堂</span></div>
+        <h1>동네호프<small>.io</small></h1>
+        <p class="tagline">회원가입 없이, 3초 만에 한 잔.</p>
+        <p id="hallStatus" class="status">영업 중…</p>
+        <p id="inviteNotice" class="invite-notice" hidden></p>
+      </header>
+
+      <div class="entry-body">
+        <div class="preview-wrap">
+          <canvas id="preview" width="200" height="220" aria-label="아바타 미리보기"></canvas>
+          <button id="randomBtn" type="button" class="ghost">🎲 랜덤</button>
+        </div>
+
+        <form id="entryForm" class="parts" autocomplete="off">
+          <label class="field">
+            <span>닉네임</span>
+            <input id="nickname" maxlength="12" required placeholder="오늘의 이름">
+          </label>
+          <div class="part-row"><span>체형</span><div class="chips" data-slot="body"></div></div>
+          <div class="part-row"><span>헤어</span><div class="chips" data-slot="hair"></div></div>
+          <div class="part-row"><span>머리색</span><div class="swatches" data-color="hairColor"></div></div>
+          <div class="part-row"><span>옷</span><div class="chips" data-slot="outfit"></div></div>
+          <div class="part-row"><span>옷 색</span><div class="swatches" data-color="outfitColor"></div></div>
+          <div class="part-row"><span>소품</span><div class="chips" data-slot="prop"></div></div>
+
+          <label id="masterField" class="field" hidden>
+            <span>마스터 인증</span>
+            <input id="masterSecret" type="password" autocomplete="current-password" placeholder="마스터 비밀값">
+          </label>
+
+          <p id="entryError" class="error" role="alert"></p>
+          <button id="enterBtn" type="submit" class="primary">🏮 들어가기</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 게임 화면 ============ -->
+  <section id="game" class="screen" hidden>
+    <canvas id="stage"></canvas>
+
+    <div class="hud-top">
+      <div class="pill" id="spaceName">홀</div>
+      <div class="pill" id="counterBadge">🙋 알바 서아 근무중</div>
+      <div class="hud-actions">
+        <button id="copyInviteBtn" class="pill btn" hidden>🔗 초대링크</button>
+        <button id="leaveRoomBtn" class="pill btn" hidden>🚪 홀로</button>
+        <button id="roomsBtn" class="pill btn">🚪 별실</button>
+      </div>
+    </div>
+
+    <ol id="chatLog" class="chat-log" aria-live="polite"></ol>
+    <div id="toast" class="toast" hidden></div>
+
+    <aside id="orderInbox" class="order-inbox" hidden>
+      <h3>🧾 주문서</h3>
+      <ul id="orderList"></ul>
+    </aside>
+
+    <form id="chatForm" class="hud-bottom" autocomplete="off">
+      <button type="button" id="cheersBtn" class="round">🍻<small>건배</small></button>
+      <input id="chatInput" maxlength="80" placeholder="말 걸기… (서아야~ 도 돼요)" enterkeyhint="send">
+      <button type="submit" class="round send">↑</button>
+      <button type="button" id="orderBtn" class="round">🍢<small>주문</small></button>
+    </form>
+  </section>
+
+  <!-- ============ 별실 모달 ============ -->
+  <dialog id="roomModal" class="modal">
+    <form method="dialog" class="modal-head"><h2>별실</h2><button class="x" aria-label="닫기">✕</button></form>
+    <p class="hint">문은 하나지만 방은 끝없이 만들 수 있어요. 테이블당 4~6명.</p>
+    <ul id="roomList" class="room-list"></ul>
+    <details class="create">
+      <summary>➕ 새 테이블 잡기</summary>
+      <form id="createRoomForm" class="stack" autocomplete="off">
+        <input id="roomName" maxlength="16" placeholder="방 이름 (예: 2차는 여기서)" required>
+        <label>정원
+          <select id="roomCap"><option>4</option><option>5</option><option selected>6</option></select>
+        </label>
+        <input id="roomPw" inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="비밀번호 4자리 (선택)">
+        <button class="primary" type="submit">테이블 만들기</button>
+      </form>
+    </details>
+  </dialog>
+
+  <!-- ============ 주문 모달 ============ -->
+  <dialog id="orderModal" class="modal">
+    <form method="dialog" class="modal-head"><h2>주문하기</h2><button class="x" aria-label="닫기">✕</button></form>
+    <div id="menuGrid" class="menu-grid"></div>
+    <form id="customOrderForm" class="stack" autocomplete="off">
+      <input id="customDish" maxlength="20" placeholder="메뉴판에 없는 안주도 OK! (예: 명란 감자전)" required>
+      <button class="primary" type="submit">이걸로 주세요</button>
+    </form>
+    <p class="hint">처음 주문하는 요리는 주방(AI)이 새로 만들어요. 한 번 만든 요리는 다음부터 바로 나와요.</p>
+  </dialog>
+
+  <!-- ============ 연결 끊김 ============ -->
+  <dialog id="disconnectModal" class="modal">
+    <h2>연결이 끊겼어요</h2>
+    <p>잠깐 자리를 비우셨나 봐요. 다시 들어오시겠어요?</p>
+    <button id="reenterBtn" class="primary">다시 입장</button>
+  </dialog>
+
+  <script src="/vendor/stomp.umd.min.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

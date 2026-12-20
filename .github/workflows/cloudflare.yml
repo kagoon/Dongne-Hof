@@ -1,0 +1,62 @@
+name: cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/**'
+      - 'src/main/resources/static/**'
+      - '.github/workflows/cloudflare.yml'
+  pull_request:
+    paths:
+      - 'cloudflare/**'
+      - 'src/main/resources/static/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: cloudflare/package-lock.json
+      - run: npm ci
+      - name: Integration test on local workerd
+        run: |
+          npx wrangler dev --port 8787 --var MASTER_SECRET:local-test-secret-123 > wrangler.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs localhost:8787/api/status > /dev/null && break; sleep 1; done
+          npm test || { cat wrangler.log; exit 1; }
+
+  # 저장소 변수 CLOUDFLARE_DEPLOY=true 와 시크릿 2개를 넣기 전에는 건너뛴다.
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.CLOUDFLARE_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: cloudflare/package-lock.json
+      - run: npm ci
+      - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

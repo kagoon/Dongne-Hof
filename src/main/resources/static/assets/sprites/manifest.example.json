@@ -1,0 +1,13 @@
+{
+  "frame": { "w": 64, "h": 96, "anchorX": 32, "anchorY": 92 },
+  "directions": ["down", "left", "right", "up"],
+  "frames": { "idle": [0], "walk": [1, 2, 3, 4], "cheers": [5] },
+  "parts": {
+    "body/female/base": { "src": "body/female_base.png" },
+    "body/female/head": { "src": "body/female_head.png" },
+    "hair/ponytail/back": { "src": "hair/ponytail_back.png", "tint": "hairColor" },
+    "hair/ponytail/front": { "src": "hair/ponytail_front.png", "tint": "hairColor" },
+    "outfit/hoodie/base": { "src": "outfit/hoodie.png", "tint": "outfitColor" },
+    "prop/beer/base": { "src": "prop/beer.png" }
+  }
+}

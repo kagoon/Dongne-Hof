@@ -1,0 +1,10 @@
+.gradle/
+build/
+out/
+.idea/
+*.iml
+.env
+application-local.yml
+node_modules/
+.wrangler/
+.dev.vars

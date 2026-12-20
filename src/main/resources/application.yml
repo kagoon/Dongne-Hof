@@ -1,0 +1,24 @@
+server:
+  port: 8080
+  forward-headers-strategy: framework   # 프록시(ALB/Nginx) 뒤에서 마스터 로그인 IP 제한이 실제 IP 기준이 되도록
+
+spring:
+  application:
+    name: donghof
+
+donghof:
+  hall-capacity: 30
+  room-min-capacity: 4
+  room-max-capacity: 6
+  max-rooms: 500
+  pending-entry-ttl-ms: 30000      # REST 입장 후 WS 연결까지 허용 시간
+  empty-room-ttl-ms: 300000        # 빈 룸 자동 폐쇄(5분)
+  cheers-cooldown-ms: 3000
+  master-grace-ms: 15000           # 마스터 연결 끊김 → 알바 서아 전환 유예
+  master-secret: ${DONGHOF_MASTER_SECRET:}   # 비어 있으면 마스터 입장 비활성
+  # 쉼표로 구분. 운영에선 DONGHOF_ALLOWED_ORIGINS=https://dxxxx.cloudfront.net
+  allowed-origins: ${DONGHOF_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
+
+logging:
+  level:
+    io.donghof: INFO

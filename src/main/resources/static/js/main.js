@@ -1,0 +1,376 @@
+// 앱 진입점: 입장 화면 → REST 입장 → STOMP 연결 → 게임 HUD.
+import { PARTS, PALETTES, MENU, randomAvatar, randomNickname } from './catalog.js';
+import { AvatarRenderer } from './render/avatarRenderer.js';
+import { PlaceholderSource } from './render/placeholderSource.js';
+import { SpriteSheetSource } from './render/spriteSheetSource.js';
+import { Game } from './game.js';
+import { api, createNet } from './net.js';
+import { unlockAudio } from './sound.js';
+
+const $ = (sel) => document.querySelector(sel);
+const params = new URLSearchParams(location.search);
+const inviteCode = params.get('invite');
+const masterMode = params.has('master');
+
+// 렌더러: 스프라이트 시트(있으면) → 플레이스홀더 순
+const sprites = new SpriteSheetSource();
+const renderer = new AvatarRenderer([sprites, new PlaceholderSource()]);
+sprites.load();
+
+// ================================================================ 입장 화면
+let avatar = loadSaved()?.avatar || randomAvatar();
+$('#nickname').value = loadSaved()?.nickname || randomNickname();
+
+function buildChips() {
+  document.querySelectorAll('.chips').forEach((box) => {
+    const slot = box.dataset.slot;
+    box.replaceChildren(...PARTS[slot].filter((p) => !p.npcOnly).map((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = p.label;
+      b.dataset.id = p.id;
+      b.addEventListener('click', () => { avatar[slot] = p.id; syncPicker(); });
+      return b;
+    }));
+  });
+  document.querySelectorAll('.swatches').forEach((box) => {
+    const key = box.dataset.color;
+    box.replaceChildren(...PALETTES[key].map((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch';
+      b.style.background = c;
+      b.dataset.id = c;
+      b.setAttribute('aria-label', c);
+      b.addEventListener('click', () => { avatar[key] = c; syncPicker(); });
+      return b;
+    }));
+  });
+}
+
+function syncPicker() {
+  document.querySelectorAll('.chips').forEach((box) => {
+    box.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === avatar[box.dataset.slot])));
+  });
+  document.querySelectorAll('.swatches').forEach((box) => {
+    box.querySelectorAll('.swatch').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === avatar[box.dataset.color])));
+  });
+}
+
+// 미리보기: 방향을 천천히 돌려가며
+const pv = $('#preview');
+const pctx = pv.getContext('2d');
+let pvT = 0;
+let pvLast = performance.now();
+function previewLoop(now) {
+  if ($('#entry').hidden) return;
+  pvT += (now - pvLast) / 1000;
+  pvLast = now;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (pv.width !== 200 * dpr) { pv.width = 200 * dpr; pv.height = 220 * dpr; }
+  pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  pctx.clearRect(0, 0, 200, 220);
+  const dirs = ['down', 'right', 'up', 'left'];
+  const dir = dirs[Math.floor(pvT / 2.2) % 4];
+  const cheer = Math.floor(pvT / 2.2) % 4 === 0 && (pvT % 2.2) > 1.4;
+  renderer.draw(pctx, avatar, 100, 200, { dir, anim: cheer ? 'cheers' : 'idle', t: pvT }, 2);
+  requestAnimationFrame(previewLoop);
+}
+
+$('#randomBtn').addEventListener('click', () => { avatar = randomAvatar(); syncPicker(); });
+
+async function refreshStatus() {
+  try {
+    const s = await api.status();
+    $('#hallStatus').textContent = `홀 ${s.hall.count}/${s.hall.capacity}명 · 별실 ${s.rooms}개 · ${s.counter.name} 근무중`;
+  } catch {
+    $('#hallStatus').textContent = '가게 문 여는 중…';
+  }
+}
+
+if (inviteCode) {
+  api.invite(inviteCode)
+    .then((r) => { showInvite(`📩 초대받은 별실 「${r.name}」 (${r.count}/${r.capacity}) 로 바로 입장해요`); })
+    .catch(() => showInvite('초대 링크가 만료됐어요. 홀로 입장합니다.'));
+}
+function showInvite(text) {
+  const n = $('#inviteNotice');
+  n.textContent = text;
+  n.hidden = false;
+}
+if (masterMode) {
+  $('#masterField').hidden = false;
+  $('#enterBtn').textContent = '🍶 마스터로 출근';
+}
+
+$('#entryForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  unlockAudio();
+  const btn = $('#enterBtn');
+  btn.disabled = true;
+  $('#entryError').textContent = '';
+  const nickname = $('#nickname').value.trim();
+  try {
+    let res;
+    if (masterMode) {
+      res = await api.masterLogin($('#masterSecret').value, nickname, avatar);
+    } else {
+      res = await api.enter(nickname, avatar, inviteCode).catch(async (err) => {
+        if (inviteCode && err.code === 'ROOM_NOT_FOUND') return api.enter(nickname, avatar, null);
+        throw err;
+      });
+    }
+    $('#masterSecret').value = '';
+    save({ nickname, avatar });
+    startGame(res);
+  } catch (err) {
+    $('#entryError').textContent = err.message;
+    btn.disabled = false;
+    refreshStatus();
+  }
+});
+
+// ================================================================ 게임
+let game = null;
+let net = null;
+let currentSpace = null;
+let isMaster = false;
+
+function startGame(res) {
+  $('#entry').hidden = true;
+  $('#game').hidden = false;
+  if (inviteCode) history.replaceState(null, '', location.pathname);
+
+  game ??= new Game($('#stage'), renderer, {
+    onMove: (x, y) => net?.move(x, y),
+    onDoor: () => openRooms(),
+    onSnapshot: (d) => onSnapshot(d),
+    onChatLog: (name, text, kind) => logChat(name, text, kind),
+    onCounter: (c) => {
+      $('#counterBadge').textContent = c.mode === 'MASTER' ? `🍶 ${c.name} 영업중` : '🙋 알바 서아 근무중';
+    },
+    onDish: (d) => showDish(d),
+    onRoster: (count) => renderSpaceName(count),
+    onOther: (ev) => onOtherEvent(ev),
+  });
+  game.resize();
+
+  net = createNet(res, inviteCode, (ev) => game.handle(ev), (state, info) => {
+    if (state === 'closed' || state === 'error') {
+      if (info) console.warn('STOMP', info);
+      $('#disconnectModal').showModal();
+    }
+  });
+  net.connect();
+}
+
+function onSnapshot(d) {
+  currentSpace = d.space;
+  isMaster = d.self.role === 'MASTER';
+  const inRoom = d.space.type === 'PRIVATE';
+  renderSpaceName(d.players.filter((p) => p.role !== 'MASTER').length);
+  $('#leaveRoomBtn').hidden = !inRoom;
+  $('#copyInviteBtn').hidden = !inRoom || !d.space.inviteCode;
+  $('#roomsBtn').hidden = inRoom;
+  $('#orderInbox').hidden = !isMaster;
+  $('#roomModal').open && $('#roomModal').close();
+  logChat('', inRoom ? `「${d.space.name}」에 들어왔어요.` : '홀에 들어왔어요. 바닥을 눌러 걸어 보세요!', 'system');
+}
+
+function renderSpaceName(count) {
+  if (!currentSpace) return;
+  const s = currentSpace;
+  $('#spaceName').textContent = s.type === 'PRIVATE'
+    ? `🏮 ${s.name} (${count}/${s.capacity})${s.locked ? ' 🔒' : ''}`
+    : `동네호프 홀 (${count}/${s.capacity})`;
+}
+
+function onOtherEvent(ev) {
+  const d = ev.data;
+  switch (ev.type) {
+    case 'error':
+      if (d.code === 'RATE_LIMITED') return toastText('조금만 천천히요~ 🙏');
+      toastText(d.message);
+      if (['WRONG_PASSWORD', 'TOO_MANY_ATTEMPTS', 'ROOM_FULL', 'ROOM_NOT_FOUND'].includes(d.code)) loadRooms();
+      return;
+    case 'order.ack':
+      logChat('', `🧾 ${d.dish} 주문 완료 — ${d.message}`, 'system');
+      return;
+    case 'room.created':
+      lastInvite = d.inviteCode;
+      return;
+    case 'order.new': return addOrder(d);
+    case 'order.done': document.querySelector(`[data-order="${CSS.escape(d.orderId)}"]`)?.remove(); return;
+    default:
+  }
+}
+
+// ---------------- 채팅/건배/주문
+$('#chatForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('#chatInput');
+  const text = input.value.trim();
+  if (!text) return;
+  net.chat(text);
+  input.value = '';
+});
+$('#cheersBtn').addEventListener('click', () => { unlockAudio(); net.cheers(); });
+
+$('#menuGrid').replaceChildren(...MENU.map((m) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  const icon = document.createElement('span');
+  icon.textContent = m.emoji;
+  b.append(icon, m.name);
+  b.addEventListener('click', () => { net.order(m.name); $('#orderModal').close(); });
+  return b;
+}));
+$('#orderBtn').addEventListener('click', () => $('#orderModal').showModal());
+$('#customOrderForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = $('#customDish').value.trim();
+  if (!v) return;
+  net.order(v);
+  $('#customDish').value = '';
+  $('#orderModal').close();
+});
+
+// ---------------- 별실
+let lastInvite = null;
+$('#roomsBtn').addEventListener('click', () => openRooms());
+$('#leaveRoomBtn').addEventListener('click', () => net.leaveRoom());
+$('#copyInviteBtn').addEventListener('click', async () => {
+  const code = currentSpace?.inviteCode || lastInvite;
+  if (!code) return;
+  const url = `${location.origin}/?invite=${code}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    toastText('초대 링크를 복사했어요! 친구에게 보내 주세요 📩');
+  } catch {
+    prompt('초대 링크', url);
+  }
+});
+
+function openRooms() {
+  if (currentSpace?.type === 'PRIVATE') return;
+  loadRooms();
+  if (!$('#roomModal').open) $('#roomModal').showModal();
+}
+
+async function loadRooms() {
+  const list = $('#roomList');
+  let rooms = [];
+  try { rooms = await api.rooms(); } catch { /* noop */ }
+  if (!rooms.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '아직 열린 테이블이 없어요. 첫 테이블을 잡아 보세요!';
+    list.replaceChildren(li);
+    return;
+  }
+  list.replaceChildren(...rooms.map((r) => {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = `${r.locked ? '🔒 ' : ''}${r.name}`;
+    const cnt = document.createElement('span');
+    cnt.textContent = `${r.count}/${r.capacity}`;
+    const btn = document.createElement('button');
+    btn.textContent = r.count >= r.capacity ? '만석' : '합석';
+    btn.disabled = r.count >= r.capacity;
+    btn.addEventListener('click', () => {
+      let pw = null;
+      if (r.locked) {
+        pw = prompt(`「${r.name}」 비밀번호 4자리`);
+        if (pw === null) return;
+      }
+      net.joinRoom(r.id, pw);
+    });
+    li.append(name, cnt, btn);
+    return li;
+  }));
+}
+
+$('#createRoomForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const pw = $('#roomPw').value.trim();
+  if (pw && !/^\d{4}$/.test(pw)) return toastText('비밀번호는 숫자 4자리예요.');
+  net.createRoom($('#roomName').value.trim(), Number($('#roomCap').value), pw || null);
+  $('#roomName').value = '';
+  $('#roomPw').value = '';
+});
+
+// ---------------- 마스터 주문서
+function addOrder(o) {
+  if (document.querySelector(`[data-order="${CSS.escape(o.orderId)}"]`)) return;
+  const li = document.createElement('li');
+  li.dataset.order = o.orderId;
+  const title = document.createElement('div');
+  const strong = document.createElement('b');
+  strong.textContent = o.dish;
+  title.append(strong, ` — ${o.nickname} (${o.spaceName})`);
+  const comment = document.createElement('input');
+  comment.maxLength = 60;
+  comment.placeholder = '서빙 멘트 (비우면 기본 설명)';
+  const btn = document.createElement('button');
+  btn.textContent = '🍽 서빙';
+  btn.addEventListener('click', () => net.serve(o.orderId, comment.value.trim()));
+  li.append(title, comment, btn);
+  $('#orderList').append(li);
+}
+
+// ---------------- 공용 UI
+function logChat(name, text, kind = '') {
+  const li = document.createElement('li');
+  if (kind) li.className = kind;
+  if (name) {
+    const b = document.createElement('b');
+    b.textContent = name;
+    li.append(b);
+  }
+  li.append(text);
+  const log = $('#chatLog');
+  log.append(li);
+  while (log.children.length > 6) log.firstElementChild.remove();
+  setTimeout(() => li.remove(), 20000);
+}
+
+let toastTimer = null;
+function toastText(text) {
+  const t = $('#toast');
+  const p = document.createElement('b');
+  p.textContent = text;
+  t.replaceChildren(p);
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+function showDish(d) {
+  const t = $('#toast');
+  const img = document.createElement('img');
+  img.src = d.dish.imageUrl;
+  img.alt = d.dish.name;
+  const box = document.createElement('div');
+  const b = document.createElement('b');
+  b.textContent = `${d.nickname}님의 ${d.dish.name}`;
+  const p = document.createElement('p');
+  p.textContent = `${d.by}: ${d.comment}`;
+  box.append(b, p);
+  t.replaceChildren(img, box);
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 6000);
+  logChat(d.by, `${d.nickname}님께 ${d.dish.name} 서빙!`, 'npc');
+}
+
+$('#reenterBtn').addEventListener('click', () => location.reload());
+
+function save(v) { try { localStorage.setItem('donghof.profile', JSON.stringify(v)); } catch { /* noop */ } }
+function loadSaved() { try { return JSON.parse(localStorage.getItem('donghof.profile')); } catch { return null; } }
+
+buildChips();
+syncPicker();
+refreshStatus();
+requestAnimationFrame(previewLoop);

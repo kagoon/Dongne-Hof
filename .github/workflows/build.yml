@@ -1,0 +1,70 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-jar
+          path: build/libs/donghof-*-SNAPSHOT.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  # AWS 스택을 만들고 저장소 변수(AWS_ROLE_ARN 등)를 넣기 전에는 건너뛴다.
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      KEY: builds/donghof-${{ github.sha }}.jar
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-jar
+          path: dist
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Upload jar
+        run: aws s3 cp "$(ls dist/*.jar | grep -v plain | head -1)" "s3://${{ vars.ARTIFACT_BUCKET }}/$KEY"
+      - name: Deploy on instance
+        run: |
+          CMD=$(aws ssm send-command \
+            --instance-ids "${{ vars.INSTANCE_ID }}" \
+            --document-name "${{ vars.DEPLOY_DOCUMENT }}" \
+            --parameters "key=$KEY" \
+            --query Command.CommandId --output text)
+          aws ssm wait command-executed --command-id "$CMD" --instance-id "${{ vars.INSTANCE_ID }}" || true
+          aws ssm get-command-invocation --command-id "$CMD" --instance-id "${{ vars.INSTANCE_ID }}" \
+            --query '{status:Status,out:StandardOutputContent,err:StandardErrorContent}' --output json | tee result.json
+          grep -q '"status": "Success"' result.json

@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dongne-hof",
+  "main": "src/index.js",
+  "compatibility_date": "2025-05-01",
+  // 프론트는 Spring 과 같은 폴더를 그대로 서빙한다(백엔드만 다름)
+  "assets": {
+    "directory": "../src/main/resources/static",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "LOBBY", "class_name": "Lobby" },
+      { "name": "SPACE", "class_name": "Space" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Lobby", "Space"] }
+  ],
+  "observability": { "enabled": true }
+  // 마스터 입장을 켜려면:  npx wrangler secret put MASTER_SECRET
+}

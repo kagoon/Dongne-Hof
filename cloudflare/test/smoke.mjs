@@ -1,0 +1,209 @@
+// 로컬 통합 테스트:  (터미널 1) npm run dev -- --var MASTER_SECRET:local-test-secret-123
+//                    (터미널 2) npm test
+// 주의: 홀을 30명으로 채우므로 반드시 로컬(wrangler dev)에서만 돌릴 것.
+import WebSocket from 'ws';
+import assert from 'node:assert/strict';
+
+const BASE = process.env.BASE ?? 'http://localhost:8787';
+const MASTER_SECRET = process.env.MASTER_SECRET ?? 'local-test-secret-123';
+const AVATAR = { body: 'female', hair: 'ponytail', hairColor: '#3b2a20', outfit: 'hoodie', outfitColor: '#c0392b', prop: 'beer' };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function post(path, body) {
+  const res = await fetch(BASE + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify(body) });
+  return { status: res.status, ...(await res.json()) };
+}
+const get = async (path) => (await fetch(BASE + path)).json();
+
+/** 입장 시도. 성공하면 {ws, snap, events}, 거절되면 {error} */
+function join(token, spaceId, cred = {}, origin = BASE) {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(BASE.replace('http', 'ws') + '/ws?space=' + spaceId, { origin });
+    const events = [];
+    let done = false;
+    ws.on('open', () => ws.send(JSON.stringify({ op: 'hello', token, ...cred })));
+    ws.on('message', (raw) => {
+      const ev = JSON.parse(raw.toString());
+      events.push(ev);
+      if (done) return;
+      if (ev.type === 'snapshot') { done = true; resolve({ ws, snap: ev.data, events }); }
+      if (ev.type === 'error') { done = true; resolve({ error: ev.data.code }); }
+    });
+    ws.on('unexpected-response', (_, res) => { done = true; resolve({ error: 'HTTP_' + res.statusCode }); });
+    ws.on('error', () => { if (!done) { done = true; resolve({ error: 'SOCKET' }); } });
+  });
+}
+const enter = async (nickname, inviteCode) => {
+  for (;;) {
+    const r = await post('/api/enter', { nickname, avatar: AVATAR, inviteCode });
+    if (r.code !== 'RATE_LIMITED') return r;
+    await sleep(600);   // IP당 입장 속도 제한에 걸리면 잠깐 쉰다
+  }
+};
+const waitFor = async (events, type, ms = 2000) => {
+  for (let t = 0; t < ms; t += 25) {
+    const hit = events.find((e) => e.type === type);
+    if (hit) return hit.data;
+    await sleep(25);
+  }
+  throw new Error('timeout waiting for ' + type);
+};
+const test = async (name, fn) => { await fn(); console.log('PASS', name); };
+
+await test('입력 검증과 출처 확인', async () => {
+  assert.equal((await post('/api/enter', { nickname: '   ', avatar: AVATAR })).code, 'INVALID_NICKNAME');
+  assert.equal((await post('/api/enter', { nickname: 'a', avatar: { ...AVATAR, hair: 'mohawk' } })).code, 'INVALID_AVATAR');
+  assert.equal((await post('/api/enter', { nickname: 'a', avatar: AVATAR, inviteCode: 'NOPE1234' })).code, 'ROOM_NOT_FOUND');
+  const e = await enter('출처검사');
+  assert.equal((await join(e.token, 'hall', {}, 'https://evil.example')).error, 'HTTP_403');
+  assert.equal((await join('forged.token', 'hall')).error, 'UNAUTHORIZED');
+  assert.equal((await join(e.token, 'r-doesnotexist1')).error, 'HTTP_404');
+});
+
+const open = [];
+let owner, room;
+
+await test('별실: 비밀번호, 잠금, 초대, 만석', async () => {
+  const o = await enter('방장');
+  owner = await join(o.token, 'hall');
+  open.push(owner.ws);
+  assert.equal(owner.snap.space.type, 'HALL');
+  assert.equal(await waitFor(owner.events, 'npc.say').then((d) => d.name), '알바 서아');
+
+  room = await post('/api/rooms', { token: o.token, name: '2차 테이블', capacity: 4, password: '1234' });
+  assert.match(room.roomId, /^r-/);
+  assert.equal((await post('/api/rooms', { token: o.token, name: 'x', capacity: 9 })).code, 'INVALID_ROOM');
+  assert.equal((await post('/api/rooms', { token: o.token, name: 'x', capacity: 4, password: '12' })).code, 'INVALID_PASSWORD_FORMAT');
+
+  const inRoom = await join(o.token, room.roomId, { invite: room.inviteCode });
+  owner.ws.close();
+  open.push(inRoom.ws);
+  assert.equal(inRoom.snap.space.inviteCode, room.inviteCode);
+  assert.equal(inRoom.snap.space.locked, true);
+
+  const list = await get('/api/rooms');
+  assert.equal(list.find((r) => r.id === room.roomId).count, 1);
+  assert.ok(!JSON.stringify(list).includes(room.inviteCode), '목록에 초대 코드가 노출되면 안 됨');
+
+  const guest = await enter('틀리는손님');
+  assert.equal((await join(guest.token, room.roomId, { password: '0000' })).error, 'WRONG_PASSWORD');
+  assert.equal((await join(guest.token, room.roomId, {})).error, 'WRONG_PASSWORD');
+  const ok = await join(guest.token, room.roomId, { password: '1234' });
+  open.push(ok.ws);
+  assert.equal(ok.snap.players.length, 2);
+
+  const attacker = await enter('공격자');
+  for (let i = 0; i < 4; i++) assert.equal((await join(attacker.token, room.roomId, { password: '000' + i })).error, 'WRONG_PASSWORD');
+  assert.equal((await join(attacker.token, room.roomId, { password: '0009' })).error, 'TOO_MANY_ATTEMPTS');
+  assert.equal((await join(attacker.token, room.roomId, { password: '1234' })).error, 'TOO_MANY_ATTEMPTS');
+
+  const viaLink = await enter('초대손님1', room.inviteCode);
+  assert.equal(viaLink.spaceId, room.roomId);
+  open.push((await join(viaLink.token, room.roomId, { invite: room.inviteCode })).ws);
+  const fourth = await enter('초대손님2', room.inviteCode.toLowerCase());
+  open.push((await join(fourth.token, room.roomId, { invite: room.inviteCode })).ws);
+  const fifth = await enter('늦은손님');
+  assert.equal((await join(fifth.token, room.roomId, { invite: room.inviteCode })).error, 'ROOM_FULL');
+  assert.equal((await enter('더늦은손님', room.inviteCode)).code, 'ROOM_FULL');
+});
+
+await test('별실 안에서만 채팅·건배가 공유되고, 주문은 서아가 서빙', async () => {
+  // 방이 만석이라 한 명을 내보내고 들어간다
+  open.pop().close();
+  await sleep(200);
+  const a = await enter('홀손님');
+  const hall = await join(a.token, 'hall');
+  open.push(hall.ws);
+  const b = await enter('방손님');
+  const inRoom = await join(b.token, room.roomId, { invite: room.inviteCode });
+  open.push(inRoom.ws);
+
+  inRoom.ws.send(JSON.stringify({ op: 'chat', text: '  우리끼리\u0000 비밀 얘기  ' }));
+  inRoom.ws.send(JSON.stringify({ op: 'cheers' }));
+  inRoom.ws.send(JSON.stringify({ op: 'order', dish: '명란 감자전' }));
+  assert.equal((await waitFor(inRoom.events, 'chat')).text, '우리끼리 비밀 얘기');
+  await waitFor(inRoom.events, 'cheers');
+  const served = await waitFor(inRoom.events, 'dish.served');
+  assert.equal(served.dish.name, '명란 감자전');
+  assert.equal(served.by, '알바 서아');
+  await sleep(200);
+  assert.ok(!hall.events.some((e) => ['chat', 'cheers', 'dish.served'].includes(e.type)), '홀에 별실 대화가 새면 안 됨');
+
+  inRoom.ws.send(JSON.stringify({ op: 'cheers' }));
+  await sleep(200);
+  assert.ok(inRoom.events.some((e) => e.type === 'error' && e.data.code === 'RATE_LIMITED'), '건배 쿨다운');
+
+  hall.ws.send(JSON.stringify({ op: 'move', x: -500, y: 99999 }));
+  const mv = await waitFor(hall.events, 'player.move');
+  assert.deepEqual([mv.x, mv.y], [40, 770]);
+  const svg = await fetch(BASE + served.dish.imageUrl);
+  assert.equal(svg.headers.get('content-type'), 'image/svg+xml');
+});
+
+await test('마스터: 인증, 주문서, 서빙, 퇴근 유예', async () => {
+  assert.equal((await post('/api/master/login', { secret: 'wrong', nickname: '사장', avatar: AVATAR })).code, 'MASTER_AUTH_FAILED');
+  const m = await post('/api/master/login', { secret: MASTER_SECRET, nickname: '사장', avatar: AVATAR });
+  assert.ok(m.token, JSON.stringify(m));
+  const master = await join(m.token, 'hall');
+  assert.equal(master.snap.self.role, 'MASTER');
+  assert.equal(master.snap.counter.mode, 'MASTER');
+  assert.equal((await post('/api/master/login', { secret: MASTER_SECRET, nickname: '둘째', avatar: AVATAR })).code, 'MASTER_ALREADY_ONLINE');
+  assert.equal((await join(m.token, room.roomId, { invite: room.inviteCode })).error, 'MASTER_HALL_ONLY');
+
+  const g = await enter('단골');
+  const guest = await join(g.token, 'hall');
+  open.push(guest.ws);
+  guest.ws.send(JSON.stringify({ op: 'order', dish: '골뱅이무침' }));
+  const order = await waitFor(master.events, 'order.new');
+  assert.equal(order.dish, '골뱅이무침');
+  guest.ws.send(JSON.stringify({ op: 'master.serve', orderId: order.orderId }));
+  await sleep(150);
+  assert.ok(guest.events.some((e) => e.type === 'error' && e.data.code === 'NOT_MASTER'));
+  master.ws.send(JSON.stringify({ op: 'master.serve', orderId: order.orderId, comment: '오늘은 서비스야' }));
+  const served = await waitFor(guest.events, 'dish.served');
+  assert.equal(served.comment, '오늘은 서비스야');
+  assert.equal(served.by, '마스터 사장');
+
+  guest.ws.send(JSON.stringify({ op: 'order', dish: '노가리' }));
+  for (let t = 0; master.events.filter((e) => e.type === 'order.new').length < 2; t++) {
+    assert.ok(t < 80, '두 번째 주문서가 오지 않음');
+    await sleep(25);
+  }
+  master.ws.close();
+  await sleep(500);
+  assert.equal((await get('/api/status')).counter.mode, 'MASTER', '유예 중에는 아직 마스터');
+  guest.events.length = 0;
+  const back = await waitFor(guest.events, 'counter', 20000);
+  assert.equal(back.mode, 'ALBA');
+  assert.equal((await waitFor(guest.events, 'dish.served', 3000)).dish.name, '노가리', '밀린 주문은 서아가 이어받음');
+});
+
+await test('홀 정원 30명: 60명이 동시에 들어와도 정확히 30명', async () => {
+  for (const ws of open.splice(0)) ws.close();
+  await sleep(500);
+  assert.equal((await get('/api/status')).hall.count, 0);
+  const tokens = [];
+  for (let i = 0; i < 60; i++) {
+    const e = await enter('손님' + i);
+    assert.ok(e.token, JSON.stringify(e));
+    tokens.push(e.token);
+  }
+  const results = await Promise.all(tokens.map((t) => join(t, 'hall')));
+  const ok = results.filter((r) => r.snap);
+  assert.equal(ok.length, 30);
+  assert.equal(results.filter((r) => r.error === 'HALL_FULL').length, 30);
+  assert.equal((await get('/api/status')).hall.count, 30);
+  assert.equal((await enter('만석손님')).code, 'HALL_FULL');
+  // 같은 토큰으로 새 탭: 자리 수는 그대로, 이전 연결이 끊긴다
+  const dup = await join(tokens[results.indexOf(ok[0])], 'hall');
+  assert.ok(dup.snap);
+  await sleep(300);
+  assert.equal((await get('/api/status')).hall.count, 30);
+  dup.ws.close();
+  for (const r of ok) r.ws.close();
+  await sleep(500);
+  assert.equal((await get('/api/status')).hall.count, 0);
+});
+
+console.log('ALL PASS');
+process.exit(0);

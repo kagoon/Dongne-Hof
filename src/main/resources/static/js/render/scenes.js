@@ -1,0 +1,264 @@
+// 공간 배경(홀 / 프라이빗 룸). 정적 요소는 오프스크린 캔버스에 한 번만 그려 캐싱한다.
+// 추후 배경 PNG 로 교체 시 buildBackground() 에서 이미지를 그리도록 바꾸면 된다.
+
+const WOOD = '#5a3b26';
+const WOOD_DARK = '#3d2718';
+const WARM = '#ffb35c';
+
+export class Scene {
+  constructor(kind, width, height) {
+    this.kind = kind;           // 'HALL' | 'PRIVATE'
+    this.width = width;
+    this.height = height;
+    this.bg = null;
+    this.fg = null;
+    this.door = kind === 'HALL' ? { x: 1120, y: 330, w: 70, h: 150 } : null;
+    this.counterSpot = kind === 'HALL' ? { x: 600, y: 236 } : null;
+    this.lanterns = kind === 'HALL'
+      ? [[150, 70], [282, 60], [918, 60], [1050, 70]]
+      : [[320, 60]];
+  }
+
+  build(dpr) {
+    this.bg = offscreen(this.width, this.height, dpr, (g) =>
+      this.kind === 'HALL' ? drawHall(g, this) : drawRoom(g, this));
+    this.fg = this.kind === 'HALL'
+      ? offscreen(this.width, this.height, dpr, (g) => drawCounterFront(g))
+      : null;
+  }
+
+  /** 문 클릭 판정 */
+  hitDoor(x, y) {
+    const d = this.door;
+    return !!d && x >= d.x - 20 && x <= d.x + d.w && y >= d.y && y <= d.y + d.h + 60;
+  }
+
+  drawBackground(ctx) {
+    ctx.drawImage(this.bg, 0, 0, this.width, this.height);
+  }
+
+  drawForeground(ctx) {
+    if (this.fg) ctx.drawImage(this.fg, 0, 0, this.width, this.height);
+  }
+
+  /** 등불 일렁임 + 비네팅(매 프레임) */
+  drawLighting(ctx, t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [lx, ly] of this.lanterns) {
+      const flick = 0.85 + Math.sin(t * 3 + lx) * 0.05 + Math.sin(t * 7.3 + ly) * 0.03;
+      const g = ctx.createRadialGradient(lx, ly + 40, 10, lx, ly + 80, 320 * flick);
+      g.addColorStop(0, 'rgba(255,170,80,0.20)');
+      g.addColorStop(1, 'rgba(255,140,60,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(lx - 340, ly - 200, 680, 700);
+    }
+    ctx.restore();
+    const v = ctx.createRadialGradient(this.width / 2, this.height / 2, this.height * 0.3,
+      this.width / 2, this.height / 2, this.width * 0.75);
+    v.addColorStop(0, 'rgba(10,5,20,0)');
+    v.addColorStop(1, 'rgba(10,5,20,0.55)');
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, this.width, this.height);
+  }
+}
+
+function offscreen(w, h, dpr, paint) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * dpr);
+  c.height = Math.ceil(h * dpr);
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  paint(g);
+  return c;
+}
+
+function floorBoards(g, x, y, w, h, base) {
+  g.fillStyle = base;
+  g.fillRect(x, y, w, h);
+  for (let yy = y; yy < y + h; yy += 28) {
+    g.fillStyle = (yy / 28) % 2 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.03)';
+    g.fillRect(x, yy, w, 28);
+    g.strokeStyle = 'rgba(0,0,0,0.18)';
+    g.beginPath(); g.moveTo(x, yy); g.lineTo(x + w, yy); g.stroke();
+    const off = ((yy / 28) % 3) * 90;
+    for (let xx = x + off; xx < x + w; xx += 270) {
+      g.beginPath(); g.moveTo(xx, yy); g.lineTo(xx, yy + 28); g.stroke();
+    }
+  }
+}
+
+function lantern(g, x, y, label) {
+  g.strokeStyle = '#222'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x, 0); g.lineTo(x, y - 30); g.stroke();
+  const grad = g.createRadialGradient(x, y, 4, x, y, 30);
+  grad.addColorStop(0, '#ffdc9a'); grad.addColorStop(0.5, '#e8553f'); grad.addColorStop(1, '#9e2a22');
+  g.fillStyle = grad;
+  g.beginPath(); g.ellipse(x, y, 22, 30, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#1d1d1d';
+  g.fillRect(x - 14, y - 32, 28, 5); g.fillRect(x - 14, y + 27, 28, 5);
+  g.strokeStyle = 'rgba(80,20,10,0.45)'; g.lineWidth = 1;
+  for (const dy of [-18, -6, 6, 18]) { g.beginPath(); g.ellipse(x, y + dy, 21, 3, 0, 0, Math.PI); g.stroke(); }
+  if (label) {
+    g.fillStyle = '#1d1010';
+    g.font = 'bold 15px "Noto Serif KR", serif';
+    g.textAlign = 'center';
+    g.fillText(label, x, y + 6);
+  }
+}
+
+function roundTable(g, x, y) {
+  for (const [dx, dy] of [[-58, -6], [58, -6], [-30, 40], [30, 40], [0, -44]]) {
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    g.beginPath(); g.ellipse(x + dx, y + dy + 10, 15, 6, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#b33a2e';
+    g.beginPath(); g.ellipse(x + dx, y + dy, 14, 10, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#5c1a14'; g.stroke();
+  }
+  g.fillStyle = 'rgba(0,0,0,0.3)';
+  g.beginPath(); g.ellipse(x, y + 18, 50, 18, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#8a8f96';
+  g.fillRect(x - 6, y, 12, 16);
+  g.fillStyle = '#c9ccd0';
+  g.beginPath(); g.ellipse(x, y, 46, 24, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#6b7077'; g.lineWidth = 2; g.stroke();
+  g.fillStyle = '#3a3a3a';
+  g.beginPath(); g.ellipse(x, y - 1, 14, 7, 0, 0, Math.PI * 2); g.fill();
+}
+
+function drawHall(g, s) {
+  const { width: W, height: H } = s;
+  g.fillStyle = '#1a1020'; g.fillRect(0, 0, W, H);
+  // 뒷벽
+  g.fillStyle = WOOD_DARK; g.fillRect(0, 0, W, 200);
+  for (let x = 0; x < W; x += 40) {
+    g.fillStyle = x % 80 ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.12)';
+    g.fillRect(x, 0, 40, 200);
+  }
+  // 메뉴판
+  const menu = ['생맥주', '소주', '하이볼', '오뎅탕', '골뱅이', '노가리', '계란말이'];
+  menu.forEach((m, i) => {
+    const x = 330 + i * 80;
+    g.fillStyle = '#efe3c8'; g.fillRect(x, 24, 56, 76);
+    g.strokeStyle = '#2a1a10'; g.lineWidth = 2; g.strokeRect(x, 24, 56, 76);
+    g.fillStyle = '#2a1a10';
+    g.font = 'bold 14px "Noto Serif KR", serif';
+    g.textAlign = 'center';
+    [...m].forEach((ch, j) => g.fillText(ch, x + 28, 46 + j * 17));
+  });
+  // 주방 창(카운터 뒤)
+  g.fillStyle = '#2b1c14'; g.fillRect(260, 110, 680, 90);
+  g.fillStyle = 'rgba(255,190,110,0.18)'; g.fillRect(270, 118, 660, 74);
+  // 노렌
+  for (let i = 0; i < 6; i++) {
+    g.fillStyle = i % 2 ? '#24324f' : '#2b3b5c';
+    g.fillRect(280 + i * 110, 110, 104, 30);
+  }
+  g.fillStyle = '#f2ead8';
+  g.font = 'bold 18px "Noto Serif KR", serif';
+  g.textAlign = 'center';
+  g.fillText('深 夜 食 堂 · 동 네 호 프', 600, 132);
+  // 바닥
+  floorBoards(g, 0, 200, W, H - 200, WOOD);
+  // 카운터 뒤 바닥(마스터/서아 서는 자리)
+  g.fillStyle = '#3a2618'; g.fillRect(250, 200, 700, 40);
+  // 카운터 스툴
+  for (let i = 0; i < 7; i++) {
+    const x = 330 + i * 90;
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(x, 300, 16, 6, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#444'; g.fillRect(x - 2, 282, 4, 18);
+    g.fillStyle = '#8b2f25'; g.beginPath(); g.ellipse(x, 282, 15, 7, 0, 0, Math.PI * 2); g.fill();
+  }
+  // 테이블
+  [[220, 430], [520, 470], [880, 440], [300, 660], [700, 650], [990, 640]].forEach(([x, y]) => roundTable(g, x, y));
+  // 맥주 박스
+  for (let i = 0; i < 3; i++) {
+    g.fillStyle = i % 2 ? '#2f6f4f' : '#3a8060';
+    g.fillRect(40, 240 + i * 26, 70, 24);
+    g.strokeStyle = '#173a28'; g.strokeRect(40, 240 + i * 26, 70, 24);
+  }
+  // 별실 문
+  const d = s.door;
+  g.fillStyle = '#2a1a10'; g.fillRect(d.x - 6, d.y - 6, d.w + 12, d.h + 6);
+  g.fillStyle = '#e9dcc0'; g.fillRect(d.x, d.y, d.w, d.h);
+  g.strokeStyle = WOOD_DARK; g.lineWidth = 3;
+  for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(d.x, d.y + (d.h / 4) * i); g.lineTo(d.x + d.w, d.y + (d.h / 4) * i); g.stroke(); }
+  g.beginPath(); g.moveTo(d.x + d.w / 2, d.y); g.lineTo(d.x + d.w / 2, d.y + d.h); g.stroke();
+  g.fillStyle = '#7a1f1a'; g.fillRect(d.x - 4, d.y - 2, d.w + 8, 40);
+  g.fillStyle = '#f4ead6';
+  g.font = 'bold 16px "Noto Serif KR", serif';
+  g.fillText('별 실', d.x + d.w / 2, d.y + 25);
+  g.fillStyle = 'rgba(255,200,120,0.15)';
+  g.fillRect(d.x - 30, d.y + d.h, d.w + 40, 50);
+  // 입구 표시
+  g.fillStyle = 'rgba(255,220,160,0.08)'; g.fillRect(500, H - 30, 200, 30);
+  g.fillStyle = 'rgba(255,230,190,0.5)';
+  g.font = '14px "Noto Sans KR", sans-serif';
+  g.fillText('▲ 입구', 600, H - 10);
+  // 등불
+  lantern(g, 150, 70, '酒');
+  lantern(g, 282, 60, null);
+  lantern(g, 918, 60, null);
+  lantern(g, 1050, 70, '호');
+}
+
+/** 카운터 앞판 — NPC/마스터 하반신을 가리기 위해 전경으로 분리 */
+function drawCounterFront(g) {
+  const top = 214;
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(250, 272, 700, 10);
+  g.fillStyle = '#6e4a2f'; g.fillRect(250, top + 8, 700, 272 - top - 8);
+  g.fillStyle = '#8a5e3c'; g.fillRect(244, top, 712, 14);
+  g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(244, top, 712, 3);
+  for (let x = 270; x < 940; x += 60) {
+    g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x, top + 14, 2, 272 - top - 14);
+  }
+  // 카운터 위 소품
+  const bottles = [[300, '#2e7d4f'], [318, '#3c9a62'], [880, '#8a6d2e'], [900, '#2e5d7d']];
+  for (const [x, col] of bottles) {
+    g.fillStyle = col; g.fillRect(x, top - 24, 10, 26); g.fillRect(x + 3, top - 32, 4, 10);
+  }
+  g.fillStyle = '#d9d2c4';
+  g.beginPath(); g.ellipse(720, top + 2, 26, 6, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#c45a2a';
+  g.beginPath(); g.ellipse(720, top - 2, 16, 5, 0, 0, Math.PI * 2); g.fill();
+}
+
+function drawRoom(g, s) {
+  const { width: W, height: H } = s;
+  g.fillStyle = '#20141a'; g.fillRect(0, 0, W, H);
+  // 벽 + 창호지
+  g.fillStyle = '#4a3122'; g.fillRect(0, 0, W, 150);
+  for (let i = 0; i < 3; i++) {
+    const x = 90 + i * 170;
+    g.fillStyle = '#efe4cc'; g.fillRect(x, 28, 120, 96);
+    g.strokeStyle = '#3a2416'; g.lineWidth = 3; g.strokeRect(x, 28, 120, 96);
+    g.lineWidth = 1.5;
+    for (let k = 1; k < 4; k++) { g.beginPath(); g.moveTo(x + k * 30, 28); g.lineTo(x + k * 30, 124); g.stroke(); }
+    for (let k = 1; k < 3; k++) { g.beginPath(); g.moveTo(x, 28 + k * 32); g.lineTo(x + 120, 28 + k * 32); g.stroke(); }
+  }
+  // 다다미
+  for (let y = 150; y < H; y += 80) {
+    for (let x = 0; x < W; x += 160) {
+      g.fillStyle = ((x + y) / 80) % 2 ? '#a89a5f' : '#b3a66b';
+      g.fillRect(x, y, 160, 80);
+      g.strokeStyle = '#4b3d1f'; g.lineWidth = 2; g.strokeRect(x, y, 160, 80);
+    }
+  }
+  // 낮은 테이블 + 방석
+  for (const [dx, dy] of [[-110, 0], [110, 0], [-50, -60], [50, -60], [-50, 60], [50, 60]]) {
+    g.fillStyle = '#7d2f3a';
+    g.beginPath(); g.ellipse(320 + dx, 280 + dy, 26, 14, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#3f141b'; g.stroke();
+  }
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(222, 262, 200, 54);
+  g.fillStyle = '#5c3a24'; g.fillRect(220, 250, 200, 54);
+  g.fillStyle = '#7a5134'; g.fillRect(220, 250, 200, 8);
+  g.fillStyle = '#e8e0cf';
+  g.beginPath(); g.ellipse(320, 276, 18, 7, 0, 0, Math.PI * 2); g.fill();
+  lantern(g, 320, 60, '宴');
+  g.fillStyle = 'rgba(255,230,190,0.5)';
+  g.font = '13px "Noto Sans KR", sans-serif';
+  g.textAlign = 'center';
+  g.fillText('별실 · 우리끼리 한 잔', W / 2, H - 12);
+  void WARM;
+}

@@ -1,0 +1,325 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  동네호프.io - CloudFront(HTTPS, WebSocket, 정적 캐시) + EC2 1대(Spring Boot jar).
+  상태가 서버 메모리에 있으므로 인스턴스는 반드시 1대로 유지한다.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: 인스턴스를 둘 VPC (기본 VPC 가능)
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: 퍼블릭 서브넷 (퍼블릭 IP 자동 할당이 되는 곳)
+  CloudFrontPrefixListId:
+    Type: String
+    AllowedPattern: '^pl-[0-9a-f]+$'
+    Description: >
+      리전의 com.amazonaws.global.cloudfront.origin-facing 프리픽스 리스트 ID.
+      aws ec2 describe-managed-prefix-lists --filters Name=prefix-list-name,Values=com.amazonaws.global.cloudfront.origin-facing
+  InstanceType:
+    Type: String
+    Default: t4g.small
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+  GitHubRepo:
+    Type: String
+    Default: kagoon/Dongne-Hof
+    Description: 배포 권한을 줄 GitHub 저장소 (owner/name)
+  CreateGitHubOidcProvider:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: 계정에 token.actions.githubusercontent.com OIDC 공급자가 이미 있으면 false
+
+Conditions:
+  CreateOidc: !Equals [!Ref CreateGitHubOidcProvider, 'true']
+
+Resources:
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-builds
+            Status: Enabled
+            ExpirationInDays: 30
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: donghof-runtime
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${ArtifactBucket.Arn}/*'
+              - Effect: Allow
+                Action: [ssm:GetParameter, ssm:GetParameters]
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/donghof/*'
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub 'arn:aws:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/ssm'
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  # 8080 은 CloudFront 에서만 접근 가능. SSH 포트는 열지 않는다(접속은 SSM Session Manager).
+  InstanceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: donghof app - CloudFront origin only
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          SourcePrefixListId: !Ref CloudFrontPrefixListId
+          Description: CloudFront origin-facing
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      NetworkInterfaces:
+        - DeviceIndex: '0'
+          SubnetId: !Ref SubnetId
+          AssociatePublicIpAddress: true
+          GroupSet: [!Ref InstanceSecurityGroup]
+      MetadataOptions:
+        HttpTokens: required
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 10, VolumeType: gp3, Encrypted: true }
+      Tags:
+        - { Key: Name, Value: donghof }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          dnf install -y java-17-amazon-corretto-headless
+          useradd --system --home /opt/donghof --shell /sbin/nologin donghof || true
+          mkdir -p /opt/donghof && chown donghof:donghof /opt/donghof
+
+          # 시작 스크립트: 설정을 SSM Parameter Store 에서 읽는다(비밀값을 디스크/유저데이터에 두지 않음)
+          cat > /opt/donghof/run.sh <<'EOS'
+          #!/bin/bash
+          set -euo pipefail
+          REGION=${AWS::Region}
+          get() { aws ssm get-parameter --region "$REGION" --name "$1" --with-decryption --query Parameter.Value --output text 2>/dev/null || true; }
+          DOMAIN=$(get /donghof/site-domain)
+          export DONGHOF_ALLOWED_ORIGINS="https://$DOMAIN"
+          export DONGHOF_MASTER_SECRET="$(get /donghof/master-secret)"
+          exec /usr/bin/java -Xms256m -Xmx768m -jar /opt/donghof/app.jar
+          EOS
+
+          # 배포 스크립트: GitHub Actions 가 SSM Run Command 로 호출
+          cat > /opt/donghof/deploy.sh <<'EOS'
+          #!/bin/bash
+          set -euo pipefail
+          KEY="$1"
+          [[ "$KEY" =~ ^builds/[A-Za-z0-9._-]+\.jar$ ]] || { echo "bad key"; exit 1; }
+          aws s3 cp "s3://${ArtifactBucket}/$KEY" /opt/donghof/app.jar.new --region ${AWS::Region}
+          mv /opt/donghof/app.jar.new /opt/donghof/app.jar
+          chown donghof:donghof /opt/donghof/app.jar
+          systemctl restart donghof
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8080/api/status >/dev/null && { echo "healthy"; exit 0; }
+            sleep 2
+          done
+          journalctl -u donghof -n 50 --no-pager
+          exit 1
+          EOS
+          chmod 755 /opt/donghof/run.sh /opt/donghof/deploy.sh
+
+          cat > /etc/systemd/system/donghof.service <<'EOS'
+          [Unit]
+          Description=donghof.io
+          After=network-online.target
+          Wants=network-online.target
+          ConditionPathExists=/opt/donghof/app.jar
+
+          [Service]
+          User=donghof
+          ExecStart=/opt/donghof/run.sh
+          Restart=on-failure
+          RestartSec=5
+          NoNewPrivileges=true
+          ProtectSystem=full
+          PrivateTmp=true
+
+          [Install]
+          WantedBy=multi-user.target
+          EOS
+          systemctl daemon-reload
+          systemctl enable donghof
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: donghof.io
+        HttpVersion: http2
+        PriceClass: PriceClass_200
+        Origins:
+          - Id: app
+            # 주의: 인스턴스를 stop/start 하면 퍼블릭 DNS 가 바뀐다(재부팅은 유지). 바뀌면 스택을 업데이트할 것.
+            DomainName: !GetAtt Instance.PublicDnsName
+            CustomOriginConfig:
+              HTTPPort: 8080
+              OriginProtocolPolicy: http-only
+              OriginReadTimeout: 60
+              OriginKeepaliveTimeout: 60
+        DefaultCacheBehavior:
+          # 동적(REST, /ws WebSocket): 캐시 없음 + 뷰어 헤더 전부 전달(Upgrade 핸드셰이크 포함)
+          TargetOriginId: app
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad          # Managed-CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5eb7ad1ebf7b  # Managed-AllViewer
+          Compress: true
+        CacheBehaviors:
+          - PathPattern: /vendor/*
+            TargetOriginId: app
+            ViewerProtocolPolicy: redirect-to-https
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6        # Managed-CachingOptimized
+            Compress: true
+          - PathPattern: /assets/*
+            TargetOriginId: app
+            ViewerProtocolPolicy: redirect-to-https
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            Compress: true
+          - PathPattern: /api/dishes/image
+            TargetOriginId: app
+            ViewerProtocolPolicy: redirect-to-https
+            CachePolicyId: !Ref DishImageCachePolicy
+            Compress: true
+
+  # 요리 이미지는 ?name= 쿼리별로 캐시
+  DishImageCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub '${AWS::StackName}-dish-image'
+        DefaultTTL: 86400
+        MinTTL: 60
+        MaxTTL: 2592000
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+          CookiesConfig: { CookieBehavior: none }
+          HeadersConfig: { HeaderBehavior: none }
+          QueryStringsConfig:
+            QueryStringBehavior: whitelist
+            QueryStrings: [name]
+
+  SiteDomainParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /donghof/site-domain
+      Type: String
+      Value: !GetAtt Distribution.DomainName
+
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOidc
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # GitHub Actions 배포 역할: main 브랜치에서만, 이 인스턴스에 deploy.sh 실행만 가능
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOidc
+                - !GetAtt GitHubOidcProvider.Arn
+                - !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${GitHubRepo}:ref:refs/heads/main'
+      Policies:
+        - PolicyName: donghof-deploy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${ArtifactBucket.Arn}/builds/*'
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}'
+                  - !Ref DeployDocument
+              - Effect: Allow
+                Action: [ssm:GetCommandInvocation, ssm:ListCommandInvocations]
+                Resource: '*'
+
+  # 임의 명령 실행(AWS-RunShellScript) 대신, deploy.sh 만 부르는 전용 문서
+  DeployDocument:
+    Type: AWS::SSM::Document
+    Properties:
+      DocumentType: Command
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '2.2'
+        description: donghof deploy
+        parameters:
+          key:
+            type: String
+            allowedPattern: '^builds/[A-Za-z0-9._-]+\.jar$'
+        mainSteps:
+          - action: aws:runShellScript
+            name: deploy
+            inputs:
+              timeoutSeconds: '180'
+              runCommand:
+                - '/opt/donghof/deploy.sh "{{ key }}"'
+
+Outputs:
+  SiteUrl:
+    Value: !Sub 'https://${Distribution.DomainName}'
+  AwsRoleArn:
+    Description: GitHub 저장소 변수 AWS_ROLE_ARN
+    Value: !GetAtt DeployRole.Arn
+  ArtifactBucketName:
+    Description: GitHub 저장소 변수 ARTIFACT_BUCKET
+    Value: !Ref ArtifactBucket
+  InstanceId:
+    Description: GitHub 저장소 변수 INSTANCE_ID
+    Value: !Ref Instance
+  DeployDocumentName:
+    Description: GitHub 저장소 변수 DEPLOY_DOCUMENT
+    Value: !Ref DeployDocument

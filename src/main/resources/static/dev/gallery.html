@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>동네호프 · 파츠 갤러리 (개발용)</title>
+  <style>
+    body { margin: 0; background: #1a1020; color: #f6ecd8; font-family: system-ui, sans-serif; }
+    h2 { margin: 16px 16px 4px; font-size: 15px; color: #ffb35c; }
+    p { margin: 0 16px 8px; font-size: 12px; opacity: .7; }
+    canvas { display: block; margin: 0 16px 12px; background: #2a1a2a; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <h2>파츠 × 방향 × 포즈</h2>
+  <p>스프라이트 시트를 manifest 에 등록하면 해당 칸이 PNG 로 바뀝니다. 아티스트 검수용.</p>
+  <canvas id="parts"></canvas>
+  <h2>홀 씬</h2>
+  <canvas id="hall"></canvas>
+  <h2>별실 씬</h2>
+  <canvas id="room"></canvas>
+  <script type="module">
+    import { PARTS, PALETTES, SEOA_AVATAR } from '/js/catalog.js';
+    import { AvatarRenderer, DIRECTIONS } from '/js/render/avatarRenderer.js';
+    import { PlaceholderSource } from '/js/render/placeholderSource.js';
+    import { SpriteSheetSource } from '/js/render/spriteSheetSource.js';
+    import { Scene } from '/js/render/scenes.js';
+
+    const sprites = await new SpriteSheetSource().load();
+    const r = new AvatarRenderer([sprites, new PlaceholderSource()]);
+    const base = { body: 'female', hair: 'ponytail', hairColor: '#6b4426', outfit: 'hoodie', outfitColor: '#c0392b', prop: 'beer' };
+
+    const rows = [];
+    PARTS.body.forEach((p, i) => rows.push({ label: `체형 ${p.label}`, av: { ...base, body: p.id, hair: ['dandy','long_straight','beanie_cap'][i] } }));
+    PARTS.hair.forEach((p, i) => rows.push({ label: `헤어 ${p.label}`, av: { ...base, hair: p.id, body: i % 2 ? 'male' : 'female', hairColor: PALETTES.hairColor[i] } }));
+    PARTS.outfit.forEach((p, i) => rows.push({ label: `옷 ${p.label}`, av: { ...base, outfit: p.id, outfitColor: PALETTES.outfitColor[i % PALETTES.outfitColor.length] } }));
+    PARTS.prop.forEach((p) => rows.push({ label: `소품 ${p.label}`, av: { ...base, prop: p.id } }));
+    rows.push({ label: '알바 서아', av: SEOA_AVATAR });
+
+    const poses = [...DIRECTIONS.map((d) => ({ dir: d, anim: 'idle', t: 1 })), { dir: 'right', anim: 'walk', t: 0.07 }, { dir: 'down', anim: 'cheers', t: 1 }];
+    const cols = 4;
+    const cellW = 6 * 70 + 120, cellH = 110;
+    const c = document.getElementById('parts');
+    c.width = cols * cellW; c.height = Math.ceil(rows.length / cols) * cellH;
+    const g = c.getContext('2d');
+    rows.forEach((row, i) => {
+      const ox = (i % cols) * cellW, oy = Math.floor(i / cols) * cellH;
+      g.fillStyle = '#f6ecd8'; g.font = '12px sans-serif'; g.textAlign = 'left';
+      g.fillText(row.label, ox + 8, oy + 56);
+      poses.forEach((pose, j) => r.draw(g, row.av, ox + 150 + j * 70, oy + 100, pose));
+    });
+
+    function drawScene(id, kind, w, h, people) {
+      const cv = document.getElementById(id);
+      const scale = Math.min(1, 1100 / w);
+      cv.width = w * scale; cv.height = h * scale;
+      const ctx = cv.getContext('2d');
+      const s = new Scene(kind, w, h); s.build(1);
+      ctx.scale(scale, scale);
+      s.drawBackground(ctx);
+      const sorted = people.sort((a, b) => a[2] - b[2]);
+      sorted.filter((p) => kind === 'HALL' && p[2] < 278).forEach(([av, x, y, pose]) => r.draw(ctx, av, x, y, pose));
+      s.drawForeground(ctx);
+      sorted.filter((p) => !(kind === 'HALL' && p[2] < 278)).forEach(([av, x, y, pose]) => r.draw(ctx, av, x, y, pose));
+      s.drawLighting(ctx, 1);
+    }
+    const crowd = [
+      [SEOA_AVATAR, 600, 236, { dir: 'down', anim: 'idle', t: 1 }],
+      [{ ...base }, 260, 480, { dir: 'right', anim: 'cheers', t: 1 }],
+      [{ ...base, body: 'male', hair: 'dandy', outfit: 'suit', outfitColor: '#34495e', hairColor: '#1f1a17', prop: 'soju' }, 340, 470, { dir: 'left', anim: 'cheers', t: 1 }],
+      [{ ...base, body: 'plush', hair: 'beanie_cap', hairColor: '#a8743f', outfit: 'tracksuit', outfitColor: '#2f6f8f', prop: 'highball' }, 560, 560, { dir: 'down', anim: 'idle', t: 2 }],
+      [{ ...base, hair: 'wave', hairColor: '#b5413b', outfit: 'dress', outfitColor: '#d98aa0', prop: 'plate' }, 900, 520, { dir: 'down', anim: 'walk', t: 0.1 }],
+      [{ ...base, body: 'male', hair: 'parted_perm', outfit: 'leather_jacket', prop: 'beer' }, 1080, 500, { dir: 'up', anim: 'walk', t: 0.2 }],
+    ];
+    drawScene('hall', 'HALL', 1200, 800, crowd);
+    drawScene('room', 'PRIVATE', 640, 480, crowd.slice(1, 5).map((p, i) => [p[0], 220 + i * 70, 340 + (i % 2) * 40, { dir: 'down', anim: i % 2 ? 'cheers' : 'idle', t: 1 }]));
+    document.body.dataset.ready = '1';
+  </script>
+</body>
+</html>
