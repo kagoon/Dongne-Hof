@@ -38,6 +38,7 @@ for old in glob.glob('characters.*.webp'): os.remove(old)
 os.replace('characters.webp', f'characters.{ver}.webp')
 # 모션 그림(cut_motion.py 가 만든 motions_<id>.json)이 있는 캐릭터: 게임이 캐릭터별 파일로 따로 불러온다
 motions=[i for i in ids if os.path.exists(f'motions_{i}.json')]
+for i in motions: frames[i]['face']=json.load(open(f'motions_{i}.json'))['face']   # 서 있는 그림이 보는 방향
 json.dump({'image':f'characters.{ver}.webp','w':W,'h':H,'scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'motions':motions,'frames':frames},open('characters.json','w'),separators=(',',':'))
 # 확인용: 어두운 바닥 위에 올려 본다
 sheet=Image.new('RGBA',(W,H),(90,59,38,255)); sheet.alpha_composite(atlas); sheet.convert('RGB').save('/tmp/chars_check.png')

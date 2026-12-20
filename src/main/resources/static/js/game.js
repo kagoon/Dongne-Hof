@@ -710,7 +710,7 @@ export class Game {
       if (bite > d.bites) {
         d.bites = bite;
         owner.emote = { text: d.drink ? '꿀꺽' : '냠', from: now, until: now + 900 };
-        if (d.drink) this.#motion(owner, 'drink', 2500);
+        if (d.drink) this.#motion(owner, d.name === '생맥주' || d.name === '맥주' ? 'drink' : 'sip', 2500);   // 맥주는 잔째, 나머지는 한 모금
         if (Math.abs(d.x - owner.x) > 8) owner.flip = d.x < owner.x;
         for (let k = 0; k < 4; k++) this.#spark(d.x, d.y - 6, d.drink ? '#ffe9a8' : '#e8b56a');
       }

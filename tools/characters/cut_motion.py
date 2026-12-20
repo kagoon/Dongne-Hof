@@ -10,7 +10,7 @@ from PIL import Image
 cid=sys.argv[1]; src=f'../sheets/{sys.argv[2] if len(sys.argv)>2 else cid}'   # 둘째 인자: 다른 캐릭터의 시트를 빌려 쓸 때
 spec=json.load(open(f'{src}/motions.json')); COLS=4; STAND=208
 ANCHOR={'walk':'head','stagger':'hip'}     # 나머지는 발 중심
-DUR={'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
+DUR={'primp':1.8,'sip':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
 
 def cells(path):
     """칸마다 캐릭터 덩어리를 찾아 (RGBA, 원본 높이) 로 돌려준다."""
@@ -32,6 +32,11 @@ def cells(path):
             ids=[i for i in range(1,k) if stats[i][cv2.CC_STAT_AREA]>40 and int(cent[i][0]//cw)==c and int(cent[i][1]//ch)==r]
             if not ids: out.append(None); continue
             m=np.isin(labels,ids).astype(np.uint8); ys,xs=np.where(m>0); x0,x1,y0,y1=xs.min(),xs.max()+1,ys.min(),ys.max()+1
+            # 다리 사이처럼 몸에 둘러싸여 남은 흰 배경을 지운다(아래쪽 45%만: 위쪽의 맥주 거품·눈 흰자는 건드리지 않는다)
+            cut=y0+int((y1-y0)*.55); gap=(near[cut:y1,x0:x1]>0)&(m[cut:y1,x0:x1]>0)
+            gk,gl,gs,_=cv2.connectedComponentsWithStats(gap.astype(np.uint8),connectivity=8)
+            for gi in range(1,gk):
+                if gs[gi][cv2.CC_STAT_AREA]>25: m[cut:y1,x0:x1][gl==gi]=0
             rgb=cv2.cvtColor(flat[y0:y1,x0:x1],cv2.COLOR_BGR2RGB)
             a=cv2.GaussianBlur(cv2.erode(m[y0:y1,x0:x1],np.ones((3,3),np.uint8))*255,(0,0),0.6)
             out.append(np.dstack([rgb,a]))
@@ -83,8 +88,12 @@ ver=hashlib.sha1(open(f'motions_{cid}.webp','rb').read()).hexdigest()[:10]; os.r
 json.dump({'image':f'{cid}.{ver}.webp','w':atlas.size[0],'h':atlas.size[1],'scale':0.5,'face':spec['face'],'motions':meta},open(f'motions_{cid}.json','w'),separators=(',',':'))
 # 기존 아틀라스용: 서 있는 그림 + 걷기
 Image.fromarray(motions['breathe'][0][0],'RGBA').save(f'cut_{cid}.png')
-for j,(r,_) in enumerate(motions['walk']): Image.fromarray(r,'RGBA').save(f'cut_{cid}_w{j}.png')
-walk=json.load(open('walk.json')); walk[cid]={'face':spec['face'],'n':len(motions['walk']),'standFace':spec['face']}; json.dump(walk,open('walk.json','w'))
+walk=json.load(open('walk.json'))
+if 'walk' in motions:
+    for j,(r,_) in enumerate(motions['walk']): Image.fromarray(r,'RGBA').save(f'cut_{cid}_w{j}.png')
+    walk[cid]={'face':spec['face'],'n':len(motions['walk']),'standFace':spec['face']}
+else: walk.pop(cid,None)      # 걷기 그림이 없으면 서 있는 그림을 통통 튀겨서 걷는다
+json.dump(walk,open('walk.json','w'))
 print(report); print({k:len(v) for k,v in motions.items()}, atlas.size, os.path.getsize(f'motions_{cid}.{ver}.webp')//1024,'KB')
 # 확인용 한 장
 sheet=Image.new('RGBA',atlas.size,(90,59,38,255)); sheet.alpha_composite(atlas); sheet.convert('RGB').save(f'/tmp/motions_{cid}.png')

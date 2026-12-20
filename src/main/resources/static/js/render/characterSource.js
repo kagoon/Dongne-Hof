@@ -13,7 +13,7 @@
 const WALK_FPS = 7;   // 걷기 그림 넘기는 속도
 
 // 모션 그림(캐릭터별 파일 motions/<id>.webp + .json)이 있는 캐릭터는 동작마다 그려 둔 컷을 재생한다.
-//   { scale, face, motions:{ breathe|blink|look|walk|cheers|laugh|drink|doze|stagger: { dur(초), frames:[{x,y,w,h,ax}] } } }
+//   { scale, face, motions:{ breathe|blink|look|primp|walk|cheers|laugh|drink|sip|doze|stagger: { dur(초), frames:[{x,y,w,h,ax}] } } }
 // 가게에 들어온 캐릭터 것만, 처음 그릴 때 불러온다. 받는 동안에는 위의 기본 그림으로 보인다.
 const CHEERS_ORDER = [0, 1, 2, 3, 3, 3, 3, 3, 2, 1];   // 잔을 들고 → 잠깐 멈췄다 → 내린다
 const IDLE_PERIOD = 17;                                 // 대기: 숨쉬다가 가끔 눈을 깜빡이고 두리번거린다
@@ -110,12 +110,15 @@ export class CharacterSource {
       return mo.frames[Math.min(mo.frames.length - 1, CHEERS_ORDER[Math.floor(k * CHEERS_ORDER.length)])];
     }
     if (pose.motion) {
-      const f = at(pose.motion.name, pose.motion.t, !!pose.motion.loop);
+      // sip(잔을 기울여 한 모금) 그림이 없는 캐릭터는 drink 로, 그 반대도 마찬가지
+      const alt = { sip: 'drink', drink: 'sip' }[pose.motion.name];
+      const f = at(pose.motion.name, pose.motion.t, !!pose.motion.loop) ?? (alt ? at(alt, pose.motion.t, !!pose.motion.loop) : null);
       if (f) return f;
     }
     // 대기
     const u = pose.t % IDLE_PERIOD;
     if (u >= 12.5 && u < 14.5) return at('look', u - 12.5, false) ?? at('breathe', pose.t);
+    if (m.primp && u >= 6.5 && u < 6.5 + m.primp.dur) return at('primp', u - 6.5, false);   // 머리 매만지기 같은 그 캐릭터만의 버릇
     if ((u >= 4 && u < 4.45) || (u >= 9 && u < 9.45)) return at('blink', (u >= 9 ? u - 9 : u - 4), false) ?? at('breathe', pose.t);
     return at('breathe', pose.t);
   }
