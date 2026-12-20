@@ -33,7 +33,9 @@ for cid,w in walk.items():
 atlas.save('characters.webp',quality=92,method=6); atlas.save('characters.png')
 # 모션 아틀라스(cut_motion.py 가 만든 motions_<id>.json)가 있는 캐릭터: 게임이 들어온 캐릭터 것만 따로 불러온다
 motions=[i for i in ids if os.path.exists(f'motions_{i}.json')]
-json.dump({'image':'characters.webp','scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'motions':motions,'frames':frames},open('characters.json','w'),separators=(',',':'))
+# 그림 주소에 내용 해시를 붙인다: 브라우저가 예전 그림을 기억하고 있어도 좌표(json)와 그림이 어긋나지 않는다
+import hashlib; ver=hashlib.sha1(open('characters.webp','rb').read()).hexdigest()[:10]
+json.dump({'image':'characters.webp?v='+ver,'scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'motions':motions,'frames':frames},open('characters.json','w'),separators=(',',':'))
 # 확인용: 어두운 바닥 위에 올려 본다
 sheet=Image.new('RGBA',(W,H),(90,59,38,255)); sheet.alpha_composite(atlas); sheet.convert('RGB').save('/tmp/chars_check.png')
 import os; print(W,H, os.path.getsize('characters.webp')//1024,'KB webp', os.path.getsize('characters.png')//1024,'KB png')
