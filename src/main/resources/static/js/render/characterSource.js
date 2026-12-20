@@ -20,21 +20,31 @@ export class CharacterSource {
     this.flipped = null;     // 좌우 반전본(미리 만들어 둔다)
   }
 
+  /**
+   * 좌표(json)와 그림은 반드시 같은 판이어야 한다. 배포가 퍼지는 동안에는 둘이 서로 다른 판으로 받아질 수 있어서
+   * (그러면 모든 캐릭터가 엉뚱하게 잘려 보인다) 그림 이름에 해시를 넣고, 크기까지 맞는지 확인한 뒤에만 쓴다.
+   * 어긋나면 잠깐 쉬었다가 둘 다 다시 받는다.
+   */
   async load() {
-    try {
-      const res = await fetch(this.baseUrl + 'characters.json');
-      if (!res.ok) return this;
-      const meta = await res.json();
-      const img = new Image();
-      img.src = this.baseUrl + meta.image;
-      await img.decode();
-      const flip = document.createElement('canvas');
-      flip.width = img.width; flip.height = img.height;
-      const g = flip.getContext('2d');
-      g.translate(img.width, 0); g.scale(-1, 1); g.drawImage(img, 0, 0);
-      this.image = img; this.flipped = flip; this.meta = meta;
-    } catch (e) {
-      console.warn('[characters] 아틀라스를 불러오지 못했어요', e?.message);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const res = await fetch(this.baseUrl + 'characters.json', { cache: 'no-store' });
+        if (!res.ok) throw new Error('json ' + res.status);
+        const meta = await res.json();
+        const img = new Image();
+        img.src = this.baseUrl + meta.image;
+        await img.decode();
+        if (meta.w && (img.naturalWidth !== meta.w || img.naturalHeight !== meta.h)) throw new Error('그림과 좌표가 다른 판');
+        const flip = document.createElement('canvas');
+        flip.width = img.width; flip.height = img.height;
+        const g = flip.getContext('2d');
+        g.translate(img.width, 0); g.scale(-1, 1); g.drawImage(img, 0, 0);
+        this.image = img; this.flipped = flip; this.meta = meta;
+        return this;
+      } catch (e) {
+        console.warn('[characters] 아틀라스를 불러오지 못했어요', e?.message);
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
     }
     return this;
   }

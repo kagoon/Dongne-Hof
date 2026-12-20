@@ -31,10 +31,13 @@ for i in active['masters']: frames[i]['face']='right'
 for cid,w in walk.items():
     if w.get('standFace'): frames[cid]['face']=w['standFace']   # 걷기 컷을 서 있는 그림으로 쓰는 캐릭터
 atlas.save('characters.webp',quality=92,method=6); atlas.save('characters.png')
-# 그림 주소에 내용 해시를 붙인다: 브라우저가 예전 그림을 기억하고 있어도 좌표(json)와 그림이 어긋나지 않는다
-import hashlib; ver=hashlib.sha1(open('characters.webp','rb').read()).hexdigest()[:10]
-json.dump({'image':'characters.webp?v='+ver,'scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'frames':frames},open('characters.json','w'),separators=(',',':'))
+# 그림 파일 이름에 내용 해시를 넣는다(characters.<해시>.webp). 배포가 퍼지는 동안 새 좌표(json)와 옛 그림이
+# 섞여서 받아지면 모든 캐릭터가 엉뚱하게 잘려 보인다 → 이름이 다르면 섞일 수 없다. 게임은 크기(w,h)도 확인한다.
+import hashlib, glob; ver=hashlib.sha1(open('characters.webp','rb').read()).hexdigest()[:10]
+for old in glob.glob('characters.*.webp'): os.remove(old)
+os.replace('characters.webp', f'characters.{ver}.webp')
+json.dump({'image':f'characters.{ver}.webp','w':W,'h':H,'scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'frames':frames},open('characters.json','w'),separators=(',',':'))
 # 확인용: 어두운 바닥 위에 올려 본다
 sheet=Image.new('RGBA',(W,H),(90,59,38,255)); sheet.alpha_composite(atlas); sheet.convert('RGB').save('/tmp/chars_check.png')
-import os; print(W,H, os.path.getsize('characters.webp')//1024,'KB webp', os.path.getsize('characters.png')//1024,'KB png')
+import os; print(W,H, os.path.getsize(f'characters.{ver}.webp')//1024,'KB webp', os.path.getsize('characters.png')//1024,'KB png')
 print(list(frames))

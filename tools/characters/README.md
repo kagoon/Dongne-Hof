@@ -14,7 +14,8 @@ python3 ../cut_walk.py <걷기 4컷 시트.png> c07 left     # 마지막 인자:
 #  서 있는 그림이 없는 새 캐릭터는 끝에 new 를 붙인다(두 번째 컷을 서 있는 그림으로도 씀): … c31 right new
 #  active.json 의 guests(또는 masters)에 "c07" 추가
 python3 ../atlas.py                                      # characters.webp / characters.json 생성
-cp characters.webp characters.json ../../../src/main/resources/static/assets/characters/
+rm ../../../src/main/resources/static/assets/characters/characters.*.webp
+cp characters.*.webp characters.json ../../../src/main/resources/static/assets/characters/   # 그림 이름에 해시가 붙는다
 ```
 
 - Cloudflare 판은 `characters.json` 을 직접 읽으므로 서버 화이트리스트가 자동으로 따라간다.
