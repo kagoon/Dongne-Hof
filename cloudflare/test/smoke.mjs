@@ -180,7 +180,7 @@ await test('마스터: 인증, 주문서, 서빙, 퇴근 유예', async () => {
   const master = await join(m.token, 'hall');
   assert.equal(master.snap.self.role, 'MASTER');
   assert.deepEqual(master.snap.self.avatar, { sprite: 'm1' }, '마스터 전용 캐릭터(기본 m1)');
-  for (const sprite of ['m1', 'a1', 'c02', 'c00', '../x', 7]) {
+  for (const sprite of ['m1', 'a1', 'c99', 'c00', '../x', 7]) {
     assert.equal((await post('/api/enter', { nickname: '사칭', avatar: { sprite } })).code, 'INVALID_AVATAR', String(sprite));
   }
   const pic = await enter('그림손님'); // 기본 enter 는 파츠 아바타
