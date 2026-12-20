@@ -7,7 +7,9 @@ import { clink, pop } from './sound.js';
 const WALK_SPEED = 170;          // 월드 단위/초
 const BUBBLE_MS = 4500;
 const CHEERS_MS = 1600;
-const DISH_MS = 120_000;
+const DISH_MS = 40_000;          // 서빙된 안주를 다 먹는 데 걸리는 시간
+const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
+const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
 const COUNTER_LINE_Y = 278;      // 이보다 위(y 작음)는 카운터 앞판 뒤에 그린다
 
 export class Game {
@@ -208,8 +210,10 @@ export class Game {
       this.dishImages.set(d.dish.imageUrl, img);
     }
     if (e) {
-      e.dish = { img, name: d.dish.name, until: performance.now() + DISH_MS };
-      for (let k = 0; k < 14; k++) this.#spark(e.x + 26, e.y - 20, '#fff3c4');
+      // 카운터(홀) 또는 화면 위쪽(별실)에서 날아와 머리 위에 놓인다
+      const from = this.space?.type === 'HALL' ? { x: 600, y: 200 } : { x: e.x, y: e.y - 260 };
+      const now = performance.now();
+      e.dish = { img, name: d.dish.name, from, start: now, until: now + DISH_ARRIVE_MS + DISH_MS, bites: 0 };
     }
     this.hooks.onDish?.(d);
   }
@@ -473,20 +477,61 @@ export class Game {
     const t = anim === 'cheers' && e.avatar.sprite ? (now - (e.cheersUntil - CHEERS_MS)) / 1000 : e.t;
     const flip = e.danceUntil > now && !e.moving ? Math.floor(e.t * 5) % 2 === 0 : e.flip;
     this.renderer.draw(this.ctx, e.avatar, e.x, y, { dir, anim, t: Math.max(0, t), flip });
-    if (e.dish && e.dish.until > now) this.#drawDish(e);
   }
 
-  #drawDish(e) {
+  /** 서빙된 안주: 머리 위에 떠 있고, 몇 초마다 한 입씩 먹어서 점점 줄어든다 */
+  #drawDish(e, now) {
+    const d = e.dish;
+    if (!d) return;
+    if (d.until <= now) {          // 다 먹음
+      e.dish = null;
+      e.emote = { text: '😋', from: now, until: now + 1800 };
+      return;
+    }
     const { ctx } = this;
-    const x = e.x + 30;
-    const y = e.y - 6;
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.beginPath(); ctx.ellipse(x, y + 4, 20, 6, 0, 0, Math.PI * 2); ctx.fill();
-    if (e.dish.img.complete && e.dish.img.naturalWidth) {
-      ctx.drawImage(e.dish.img, x - 22, y - 22, 44, 34);
+    const top = e.y - this.renderer.height(e.avatar);
+    const home = { x: e.x, y: top - 24 };
+    const age = now - d.start;
+    let x = home.x, y = home.y, size = 1;
+
+    if (age < DISH_ARRIVE_MS) {    // 날아오는 중: 포물선
+      const k = age / DISH_ARRIVE_MS;
+      const ease = 1 - (1 - k) ** 3;
+      x = d.from.x + (home.x - d.from.x) * ease;
+      y = d.from.y + (home.y - d.from.y) * ease - Math.sin(k * Math.PI) * 46;
+      size = 0.6 + 0.4 * ease;
+    } else {
+      const eating = age - DISH_ARRIVE_MS;
+      if (!d.landed) {             // 도착: 반짝
+        d.landed = true;
+        for (let k = 0; k < 12; k++) this.#spark(home.x, home.y, '#fff3c4');
+      }
+      const bite = Math.floor(eating / BITE_EVERY_MS);
+      const phase = (eating % BITE_EVERY_MS) / BITE_EVERY_MS;
+      if (bite > d.bites) {        // 한 입: 냠 + 부스러기
+        d.bites = bite;
+        e.emote = { text: '냠', from: now, until: now + 900 };
+        for (let k = 0; k < 5; k++) this.#spark(e.x, top + 26, '#e8b56a');
+      }
+      // 한 입 먹기 직전에 접시가 입 쪽으로 내려왔다가 올라간다
+      const dip = phase > 0.82 ? Math.sin(((phase - 0.82) / 0.18) * Math.PI) : 0;
+      y = home.y + Math.sin(now / 420) * 2 + dip * 26;
+      size = 1 - 0.45 * Math.min(1, eating / DISH_MS);   // 먹을수록 줄어든다
+    }
+    const w = 62 * size, h = 48 * size;
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.beginPath(); ctx.ellipse(x, y + h * 0.42, w * 0.42, 3, 0, 0, Math.PI * 2); ctx.fill();
+    if (d.img.complete && d.img.naturalWidth) {
+      ctx.drawImage(d.img, x - w / 2, y - h / 2, w, h);
     } else {
       ctx.fillStyle = '#f8f4ec';
-      ctx.beginPath(); ctx.ellipse(x, y, 18, 7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x, y, w * 0.4, h * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    if (age < DISH_ARRIVE_MS + 5000) {                   // 처음 몇 초는 메뉴 이름
+      ctx.font = '600 10px "Noto Sans KR", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff3c4';
+      ctx.fillText(d.name, x, y - h / 2 - 4);
     }
   }
 
@@ -503,25 +548,23 @@ export class Game {
     ctx.fillStyle = isMe || e.role === 'NPC' ? '#2a1408' : '#fff4e2';
     ctx.fillText(label, e.x, e.y + 18);
 
+    this.#drawDish(e, now);
+    const lift = e.dish ? 54 : 0;        // 안주가 머리 위에 있으면 말풍선·감정 표현은 그 위로
+    ctx.textAlign = 'center';
     if (e.emote && e.emote.until > now) {
       const k = (now - e.emote.from) / (e.emote.until - e.emote.from);
       ctx.font = 'bold 24px sans-serif';
       ctx.globalAlpha = k > 0.8 ? (1 - k) * 5 : 1;
       ctx.fillStyle = '#fff3c4';
-      ctx.fillText(e.emote.text, e.x + 20, e.y - this.renderer.height(e.avatar) + 6 - k * 16);
+      ctx.fillText(e.emote.text, e.x + 24, e.y - this.renderer.height(e.avatar) + 6 - k * 16);
       ctx.globalAlpha = 1;
     } else if (e.emote) {
       e.emote = null;
     }
     if (e.bubble && e.bubble.until > now) {
-      drawBubble(ctx, e.bubble.text, e.x, e.y - this.renderer.height(e.avatar) - 6);
+      drawBubble(ctx, e.bubble.text, e.x, e.y - this.renderer.height(e.avatar) - 6 - lift);
     } else if (e.bubble) {
       e.bubble = null;
-    }
-    if (e.dish && e.dish.until > now && e.dish.until - now > DISH_MS - 6000) {
-      ctx.font = '600 10px "Noto Sans KR", sans-serif';
-      ctx.fillStyle = '#fff3c4';
-      ctx.fillText(e.dish.name, e.x + 30, e.y - 32);
     }
   }
 }
