@@ -1,7 +1,11 @@
-# 걷기 4컷 시트 → 프레임별 투명 PNG.  사용: python3 cut_walk.py <시트> <캐릭터ID> <그림이 보는 방향 left|right>
+# 걷기 4컷 시트 → 프레임별 투명 PNG.
+# 사용: python3 cut_walk.py <시트> <캐릭터ID> <그림이 보는 방향 left|right> [new]
+#   new: 서 있는 그림이 없는 새 캐릭터. 키를 기준값에 맞추고, 두 번째 컷(발 모으기)을 서 있는 그림으로도 쓴다.
 import cv2, numpy as np, json, sys
 from PIL import Image
 path, cid, face = sys.argv[1], sys.argv[2], sys.argv[3]
+is_new = len(sys.argv) > 4 and sys.argv[4] == 'new'
+NEW_HEIGHT = 208   # 새 캐릭터의 키(저장 픽셀). 기존 손님들의 서 있는 그림 높이와 비슷하게
 img=cv2.imread(path, cv2.IMREAD_COLOR)
 near=(img.min(axis=2)>=208).astype(np.uint8)
 _,lab=cv2.connectedComponents(near,connectivity=4)
@@ -11,7 +15,7 @@ fg=cv2.morphologyEx(fg,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
 k,labels,stats,_=cv2.connectedComponentsWithStats(cv2.dilate(fg,np.ones((13,13),np.uint8)),connectivity=8)
 comps=sorted([i for i in range(1,k) if stats[i][cv2.CC_STAT_AREA]>6000], key=lambda i:stats[i][0])
 assert len(comps)==4, f'4컷이어야 하는데 {len(comps)}컷을 찾았어요'
-stand=Image.open(f'cut_{cid}.png').height
+stand=NEW_HEIGHT if is_new else Image.open(f'cut_{cid}.png').height
 s=stand/float(np.median([stats[i][3]-12 for i in comps]))
 meta=[]
 for j,i in enumerate(comps):
@@ -27,5 +31,8 @@ for j,i in enumerate(comps):
     ax=int(round((cols*np.arange(len(cols))).sum()/cols.sum()))
     Image.fromarray(rgba,'RGBA').save(f'cut_{cid}_w{j}.png'); meta.append({'w':rgba.shape[1],'h':h,'ax':ax})
 walk=json.load(open('walk.json')) if __import__('os').path.exists('walk.json') else {}
-walk[cid]={'face':face,'n':4}; json.dump(walk,open('walk.json','w'))
+walk[cid]={'face':face,'n':4}
+if is_new:
+    Image.open(f'cut_{cid}_w1.png').save(f'cut_{cid}.png'); walk[cid]['standFace']=face
+json.dump(walk,open('walk.json','w'))
 print(cid, 'scale %.3f'%s, meta)

@@ -11,6 +11,7 @@
 cd tools/characters/cuts
 python3 ../cut_walk.py <걷기 4컷 시트.png> c07 left     # 마지막 인자: 그림이 보는 방향(left|right)
 #  → cut_c07_w0..3.png 생성, walk.json 에 등록
+#  서 있는 그림이 없는 새 캐릭터는 끝에 new 를 붙인다(두 번째 컷을 서 있는 그림으로도 씀): … c31 right new
 #  active.json 의 guests(또는 masters)에 "c07" 추가
 python3 ../atlas.py                                      # characters.webp / characters.json 생성
 cp characters.webp characters.json ../../../src/main/resources/static/assets/characters/

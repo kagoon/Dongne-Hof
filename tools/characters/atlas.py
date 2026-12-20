@@ -28,6 +28,8 @@ for cid,w in walk.items():
     if w.get('s'):
         for f in frames[cid]['walk']: f['s']=w['s']
 for i in active['masters']: frames[i]['face']='right'
+for cid,w in walk.items():
+    if w.get('standFace'): frames[cid]['face']=w['standFace']   # 걷기 컷을 서 있는 그림으로 쓰는 캐릭터
 atlas.save('characters.webp',quality=92,method=6); atlas.save('characters.png')
 json.dump({'image':'characters.webp','scale':0.5,'faces':'left','guests':active['guests'],'masters':active['masters'],'staff':active['staff'],'frames':frames},open('characters.json','w'),separators=(',',':'))
 # 확인용: 어두운 바닥 위에 올려 본다
