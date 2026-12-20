@@ -47,11 +47,19 @@ export class AvatarRenderer {
    * @param {Array} sources 레이어 단위 PartSource. 우선순위 순서(앞이 우선), 마지막은 PlaceholderSource.
    * @param {object} [composer] 프레임을 통째로 합성하는 PixelComposer. 스프라이트 시트가 없을 때의 기본 그림.
    *
-   * 고르는 순서: PNG 시트(manifest 등록됨) → 도트 합성기 → 벡터 플레이스홀더
+   * @param {object} [characters] 통짜 캐릭터 그림 CharacterSource. avatar.sprite 가 있으면 이것으로 그린다.
+   *
+   * 고르는 순서: 캐릭터 그림(avatar.sprite) → PNG 시트(manifest 등록됨) → 도트 합성기 → 벡터 플레이스홀더
    */
-  constructor(sources, composer = null) {
+  constructor(sources, composer = null, characters = null) {
     this.sources = sources;
     this.composer = composer;
+    this.characters = characters;
+  }
+
+  /** 머리 꼭대기까지의 높이(월드 단위). 말풍선·이름표 위치에 쓴다. */
+  height(avatar) {
+    return (avatar?.sprite && this.characters?.height(avatar.sprite)) || 84;
   }
 
   /**
@@ -67,6 +75,11 @@ export class AvatarRenderer {
     ctx.translate(x, y);
     ctx.scale(scale, scale);
     drawShadow(ctx, pose);
+    if (avatar.sprite) {
+      if (this.characters?.ready()) this.characters.draw(ctx, avatar.sprite, pose);
+      ctx.restore();
+      return;
+    }
     const sheetReady = this.sources.length > 1 && this.sources[0].ready();
     if (this.composer && !sheetReady) {
       const frame = pose.anim === 'cheers' ? 'c' : pose.anim === 'walk' ? 1 + (Math.floor(pose.t * 8) % 4) : 0;

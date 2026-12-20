@@ -5,7 +5,7 @@
 // 손님이 입장하거나 별실 목록을 볼 때만 깨어나고, 평소에는 휴면한다.
 import { DurableObject } from 'cloudflare:workers';
 import {
-  Buckets, RULES, clean, fail, randomId, signToken, validateAvatar, verifyToken, VenueError,
+  Buckets, RULES, clean, fail, masterAvatar, randomId, signToken, validateAvatar, verifyToken, VenueError,
 } from './util.js';
 
 const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -42,9 +42,8 @@ export class Lobby extends DurableObject {
         if (role !== 'MASTER') throw new VenueError('INVALID_NICKNAME');
         nickname = '마스터';
       }
-      let look = validateAvatar(avatar);
-      // 마스터 전용 차림(두건 + 작업복). 손님은 화이트리스트에 없어서 고를 수 없다.
-      if (role === 'MASTER') look = { ...look, hair: 'master_bandana', outfit: 'master' };
+      // 마스터는 전용 캐릭터(m1·m2)만. 손님은 화이트리스트에 없어서 고를 수 없다.
+      const look = role === 'MASTER' ? masterAvatar(avatar) : validateAvatar(avatar);
       const claims = {
         id: randomId('p-'), n: nickname, a: look, r: role,
         exp: Date.now() + RULES.tokenTtlMs,

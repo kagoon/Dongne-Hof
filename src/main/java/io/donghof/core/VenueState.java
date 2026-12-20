@@ -79,9 +79,8 @@ public final class VenueState {
         if (nickname.isEmpty()) {
             nickname = "마스터";
         }
-        // 마스터 전용 차림(두건 + 작업복). 손님은 화이트리스트에 없어서 고를 수 없다.
-        Avatar v = AvatarCatalog.validate(avatar);
-        Avatar look = new Avatar(v.body(), "master_bandana", v.hairColor(), "master", v.outfitColor(), v.prop());
+        // 마스터는 전용 캐릭터(m1·m2)만. 손님은 화이트리스트에 없어서 고를 수 없다.
+        Avatar look = AvatarCatalog.master(avatar);
         return admit(nickname, look, Player.Role.MASTER, hall);
     }
 

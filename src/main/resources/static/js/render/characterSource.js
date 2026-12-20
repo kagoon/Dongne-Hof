@@ -1,0 +1,89 @@
+// 통짜 캐릭터 그림(아틀라스) 렌더러.
+//
+// 캐릭터마다 정면 그림 한 장뿐이라, 방향은 좌우 반전으로, 움직임은 통통 튀기·기울이기로 표현한다.
+// 아틀라스: /assets/characters/characters.webp + characters.json
+//   { scale, guests:[id], masters:[id], staff:[id], frames:{ id:{x,y,w,h,ax} } }   ax = 발 중심의 x(프레임 안)
+// 캐릭터를 추가하려면 그림을 잘라 아틀라스에 넣고 json 에 등록하면 된다(서버 화이트리스트도 함께).
+
+export class CharacterSource {
+  constructor(baseUrl = '/assets/characters/') {
+    this.baseUrl = baseUrl;
+    this.meta = null;
+    this.image = null;
+    this.flipped = null;     // 좌우 반전본(미리 만들어 둔다)
+  }
+
+  async load() {
+    try {
+      const res = await fetch(this.baseUrl + 'characters.json');
+      if (!res.ok) return this;
+      const meta = await res.json();
+      const img = new Image();
+      img.src = this.baseUrl + meta.image;
+      await img.decode();
+      const flip = document.createElement('canvas');
+      flip.width = img.width; flip.height = img.height;
+      const g = flip.getContext('2d');
+      g.translate(img.width, 0); g.scale(-1, 1); g.drawImage(img, 0, 0);
+      this.image = img; this.flipped = flip; this.meta = meta;
+    } catch (e) {
+      console.warn('[characters] 아틀라스를 불러오지 못했어요', e?.message);
+    }
+    return this;
+  }
+
+  ready() { return !!this.meta; }
+  has(id) { return !!this.meta?.frames[id]; }
+  get guests() { return this.meta?.guests ?? []; }
+  get masters() { return this.meta?.masters ?? []; }
+  get staff() { return this.meta?.staff ?? []; }
+
+  /** 월드 단위 키(말풍선·이름표 위치 계산용) */
+  height(id) {
+    const f = this.meta?.frames[id];
+    return f ? f.h * this.meta.scale : 0;
+  }
+
+  /**
+   * 발밑 (0,0) 기준으로 그린다.
+   * @param {{anim:'idle'|'walk'|'cheers', t:number, flip?:boolean}} pose
+   */
+  draw(ctx, id, pose) {
+    const f = this.meta.frames[id];
+    if (!f) return false;
+    const s = this.meta.scale;
+    let lift = 0, tilt = 0, sx = 1, sy = 1;
+    if (pose.anim === 'walk') {
+      lift = Math.abs(Math.sin(pose.t * 9)) * 5;            // 통통 튀며 걷기
+      tilt = Math.sin(pose.t * 9) * 0.05;
+    } else if (pose.anim === 'cheers') {
+      const k = Math.min(1, pose.t * 5);
+      lift = Math.sin(k * Math.PI) * 9;                     // 폴짝
+      tilt = (pose.flip ? 1 : -1) * 0.14 * k;               // 잔 든 쪽으로 기울이기
+    } else {
+      sy = 1 + Math.sin(pose.t * 2.4) * 0.012;              // 숨쉬기
+      sx = 1 - Math.sin(pose.t * 2.4) * 0.006;
+    }
+    ctx.save();
+    ctx.translate(0, -lift);
+    ctx.rotate(tilt);
+    ctx.scale(sx * s, sy * s);
+    if (pose.flip) ctx.drawImage(this.flipped, this.image.width - f.x - f.w, f.y, f.w, f.h, -(f.w - f.ax), -f.h + 3, f.w, f.h);
+    else ctx.drawImage(this.image, f.x, f.y, f.w, f.h, -f.ax, -f.h + 3, f.w, f.h);
+    ctx.restore();
+    return true;
+  }
+
+  /** 선택 화면용 썸네일 캔버스 */
+  thumb(id, size = 96) {
+    const f = this.meta.frames[id];
+    const cv = document.createElement('canvas');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = cv.height = size * dpr;
+    cv.style.width = cv.style.height = `${size}px`;
+    const k = Math.min(cv.width / f.w, cv.height / f.h) * 0.94;
+    cv.getContext('2d').drawImage(this.image, f.x, f.y, f.w, f.h,
+      (cv.width - f.w * k) / 2, cv.height - f.h * k - cv.height * 0.03, f.w * k, f.h * k);
+    return cv;
+  }
+}

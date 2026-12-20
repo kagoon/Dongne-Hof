@@ -55,11 +55,8 @@ export const MENU = [
   { name: '감자튀김', emoji: '🍟' },
 ];
 
-/** 마스터 부재 시 카운터를 지키는 알바의 고정 아바타(서버엔 보내지 않음) */
-export const ALBA_AVATAR = {
-  body: 'male', hair: 'dandy', hairColor: '#1f1a17',
-  outfit: 'apron', outfitColor: '#f2ece1', prop: 'none',
-};
+/** 마스터 부재 시 카운터를 지키는 알바(서버엔 보내지 않음). 그림: assets/characters 의 a1 */
+export const ALBA_AVATAR = { sprite: 'a1' };
 
 /** 마스터 전용 차림: 두건 + 작업복은 고정, 체형·머리색·소품만 고른 대로 */
 export const masterLook = (avatar) => ({ ...avatar, hair: 'master_bandana', outfit: 'master' });

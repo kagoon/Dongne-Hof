@@ -30,12 +30,10 @@
             <span>닉네임</span>
             <input id="nickname" maxlength="12" required placeholder="오늘의 이름">
           </label>
-          <div class="part-row"><span>체형</span><div class="chips" data-slot="body"></div></div>
-          <div class="part-row"><span>헤어</span><div class="chips" data-slot="hair"></div></div>
-          <div class="part-row"><span>머리색</span><div class="swatches" data-color="hairColor"></div></div>
-          <div class="part-row"><span>옷</span><div class="chips" data-slot="outfit"></div></div>
-          <div class="part-row"><span>옷 색</span><div class="swatches" data-color="outfitColor"></div></div>
-          <div class="part-row"><span>소품</span><div class="chips" data-slot="prop"></div></div>
+          <div class="pick">
+            <span id="pickLabel">캐릭터</span>
+            <div id="charGrid" class="char-grid" role="group" aria-labelledby="pickLabel">불러오는 중…</div>
+          </div>
 
           <label id="masterField" class="field" hidden>
             <span>마스터 인증</span>

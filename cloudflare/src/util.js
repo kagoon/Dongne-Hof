@@ -75,8 +75,23 @@ const OUTFITS = new Set(['sweatshirt', 'hoodie', 'shirt', 'cardigan', 'leather_j
 export const PROPS = new Set(['beer', 'soju', 'highball', 'plate', 'none']);
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-/** 프론트 js/catalog.js 의 ID 와 일치해야 한다. 통과하면 정규화된 새 객체를 돌려준다. */
+/** 손님이 고를 수 있는 캐릭터 그림: c01~c30 (static/assets/characters/characters.json 과 일치) */
+const GUEST_SPRITE = /^c(0[1-9]|[12][0-9]|30)$/;
+const MASTER_SPRITES = new Set(['m1', 'm2']);
+
+/** 마스터 전용 캐릭터. 고르지 않았거나 엉뚱한 값이면 m1 */
+export const masterAvatar = (a) => ({ sprite: MASTER_SPRITES.has(a?.sprite) ? a.sprite : 'm1' });
+
+/**
+ * 아바타 검증. 통과하면 정규화된 새 객체를 돌려준다.
+ *  - { sprite: 'c07' }  통짜 캐릭터 그림(기본)
+ *  - { body, hair, … }  파츠 조합(도트 캐릭터). 프론트 js/catalog.js 의 ID 와 일치해야 한다.
+ */
 export function validateAvatar(a) {
+  if (a && typeof a === 'object' && a.sprite !== undefined && a.sprite !== null) {
+    if (typeof a.sprite !== 'string' || !GUEST_SPRITE.test(a.sprite)) throw new VenueError('INVALID_AVATAR');
+    return { sprite: a.sprite };
+  }
   if (!a || typeof a !== 'object'
     || !BODIES.has(a.body) || !HAIRS.has(a.hair) || !OUTFITS.has(a.outfit) || !PROPS.has(a.prop)
     || typeof a.hairColor !== 'string' || !HEX.test(a.hairColor)

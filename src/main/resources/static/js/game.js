@@ -22,7 +22,7 @@ export class Game {
     this.entities = new Map();
     this.particles = [];
     this.counter = { mode: 'ALBA', name: '알바' };
-    this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', x: 600, y: 236 });
+    this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', x: 600, y: 240 });
     this.dishImages = new Map();
     this.cam = { x: 0, y: 0, scale: 1 };
     this.dpr = 1;
@@ -127,7 +127,7 @@ export class Game {
       id: p.id, nickname: p.nickname, avatar: p.avatar, role: p.role,
       x: p.x, y: p.y, tx: p.x, ty: p.y,
       dir: 'down', moving: false, t: Math.random() * 10,
-      bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, dish: null,
+      bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, dish: null, flip: false,
     };
   }
 
@@ -143,7 +143,7 @@ export class Game {
     all.forEach((e, i) => {
       e.cheersUntil = now + CHEERS_MS + i * 40;
       e.bubble = { text: e.id === d.id ? '건배!! 🍻' : '건배!', until: now + 2200 };
-      for (let k = 0; k < 10; k++) this.#spark(e.x, e.y - 70);
+      for (let k = 0; k < 10; k++) this.#spark(e.x, e.y - this.renderer.height(e.avatar) + 10);
     });
     clink(0);
     clink(0.12);
@@ -275,7 +275,7 @@ export class Game {
     let target = { kind: 'floor', x, y };
     let hit = null;
     for (const e of this.entities.values()) {
-      if (Math.abs(x - e.x) < 22 && y > e.y - 84 && y < e.y + 10 && (!hit || e.y > hit.y)) hit = e;
+      if (Math.abs(x - e.x) < 26 && y > e.y - this.renderer.height(e.avatar) && y < e.y + 10 && (!hit || e.y > hit.y)) hit = e;
     }
     if (hit) {
       target = { kind: hit.id === this.selfId ? 'self' : 'player', id: hit.id, nickname: hit.nickname, role: hit.role };
@@ -467,7 +467,11 @@ export class Game {
       dir = ['down', 'left', 'up', 'right'][Math.floor(e.t * 5) % 4];
       y -= Math.abs(Math.sin(e.t * 10)) * 7;
     }
-    this.renderer.draw(this.ctx, e.avatar, e.x, y, { dir, anim, t: e.t });
+    if (e.dir === 'left') e.flip = true; else if (e.dir === 'right') e.flip = false;
+    // 통짜 그림은 건배 동작을 시작 시점부터의 시간으로 재생한다
+    const t = anim === 'cheers' && e.avatar.sprite ? (now - (e.cheersUntil - CHEERS_MS)) / 1000 : e.t;
+    const flip = e.danceUntil > now && !e.moving ? Math.floor(e.t * 5) % 2 === 0 : e.flip;
+    this.renderer.draw(this.ctx, e.avatar, e.x, y, { dir, anim, t: Math.max(0, t), flip });
     if (e.dish && e.dish.until > now) this.#drawDish(e);
   }
 
@@ -503,13 +507,13 @@ export class Game {
       ctx.font = 'bold 24px sans-serif';
       ctx.globalAlpha = k > 0.8 ? (1 - k) * 5 : 1;
       ctx.fillStyle = '#fff3c4';
-      ctx.fillText(e.emote.text, e.x + 20, e.y - 78 - k * 16);
+      ctx.fillText(e.emote.text, e.x + 20, e.y - this.renderer.height(e.avatar) + 6 - k * 16);
       ctx.globalAlpha = 1;
     } else if (e.emote) {
       e.emote = null;
     }
     if (e.bubble && e.bubble.until > now) {
-      drawBubble(ctx, e.bubble.text, e.x, e.y - 86);
+      drawBubble(ctx, e.bubble.text, e.x, e.y - this.renderer.height(e.avatar) - 6);
     } else if (e.bubble) {
       e.bubble = null;
     }

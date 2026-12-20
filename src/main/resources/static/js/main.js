@@ -1,9 +1,10 @@
 // 앱 진입점: 입장 화면 → REST 입장 → STOMP 연결 → 게임 HUD.
-import { PARTS, PALETTES, MENU, masterLook, randomAvatar, randomNickname } from './catalog.js';
+import { MENU, randomAvatar, randomNickname } from './catalog.js';
 import { AvatarRenderer } from './render/avatarRenderer.js';
 import { PlaceholderSource } from './render/placeholderSource.js';
 import { SpriteSheetSource } from './render/spriteSheetSource.js';
 import { PixelComposer } from './render/pixelComposer.js';
+import { CharacterSource } from './render/characterSource.js';
 import { Game } from './game.js';
 import { api, createNet } from './net.js';
 import { unlockAudio } from './sound.js';
@@ -13,53 +14,46 @@ const params = new URLSearchParams(location.search);
 const inviteCode = params.get('invite');
 const masterMode = params.has('master');
 
-// 렌더러: 스프라이트 시트(있으면) → 도트 합성기 → 벡터 플레이스홀더 순
+// 렌더러: 캐릭터 그림(avatar.sprite) → 스프라이트 시트 → 도트 합성기 → 벡터 플레이스홀더 순
 const sprites = new SpriteSheetSource();
-const renderer = new AvatarRenderer([sprites, new PlaceholderSource()], new PixelComposer());
+const characters = new CharacterSource();
+const renderer = new AvatarRenderer([sprites, new PlaceholderSource()], new PixelComposer(), characters);
 sprites.load();
+const charactersReady = characters.load();
 
-// ================================================================ 입장 화면
-let avatar = loadSaved()?.avatar || randomAvatar();
+// ================================================================ 입장 화면: 캐릭터 고르기
+let avatar = loadSaved()?.avatar ?? null;
 $('#nickname').value = loadSaved()?.nickname || randomNickname();
 
-function buildChips() {
-  document.querySelectorAll('.chips').forEach((box) => {
-    const slot = box.dataset.slot;
-    box.replaceChildren(...PARTS[slot].filter((p) => !p.npcOnly).map((p) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'chip';
-      b.textContent = p.label;
-      b.dataset.id = p.id;
-      b.addEventListener('click', () => { avatar[slot] = p.id; syncPicker(); });
-      return b;
-    }));
-  });
-  document.querySelectorAll('.swatches').forEach((box) => {
-    const key = box.dataset.color;
-    box.replaceChildren(...PALETTES[key].map((c) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'swatch';
-      b.style.background = c;
-      b.dataset.id = c;
-      b.setAttribute('aria-label', c);
-      b.addEventListener('click', () => { avatar[key] = c; syncPicker(); });
-      return b;
-    }));
-  });
+function pickCharacter(id) {
+  avatar = { sprite: id };
+  document.querySelectorAll('#charGrid button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
 }
 
-function syncPicker() {
-  document.querySelectorAll('.chips').forEach((box) => {
-    box.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === avatar[box.dataset.slot])));
-  });
-  document.querySelectorAll('.swatches').forEach((box) => {
-    box.querySelectorAll('.swatch').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === avatar[box.dataset.color])));
-  });
+async function buildPicker() {
+  await charactersReady;
+  const grid = $('#charGrid');
+  if (!characters.ready()) {
+    // 그림을 못 불러오면 도트 캐릭터로 입장할 수 있게 둔다
+    grid.textContent = '캐릭터 그림을 불러오지 못했어요. 임의의 도트 캐릭터로 입장합니다.';
+    avatar = randomAvatar();
+    return;
+  }
+  const ids = masterMode ? characters.masters : characters.guests;
+  grid.replaceChildren(...ids.map((id, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.id = id;
+    b.setAttribute('aria-label', `${masterMode ? '마스터' : '손님'} ${i + 1}번 캐릭터`);
+    b.append(characters.thumb(id, 72));
+    b.addEventListener('click', () => pickCharacter(id));
+    return b;
+  }));
+  const saved = avatar?.sprite;
+  pickCharacter(ids.includes(saved) ? saved : ids[Math.floor(Math.random() * ids.length)]);
 }
 
-// 미리보기: 방향을 천천히 돌려가며
+// 미리보기: 좌우를 번갈아 보며 걷다가 건배
 const pv = $('#preview');
 const pctx = pv.getContext('2d');
 let pvT = 0;
@@ -72,16 +66,20 @@ function previewLoop(now) {
   if (pv.width !== 200 * dpr) { pv.width = 200 * dpr; pv.height = 220 * dpr; }
   pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   pctx.clearRect(0, 0, 200, 220);
-  const dirs = ['down', 'right', 'up', 'left'];
-  const dir = dirs[Math.floor(pvT / 2.2) % 4];
-  const cheer = Math.floor(pvT / 2.2) % 4 === 0 && (pvT % 2.2) > 1.4;
-  const walking = !cheer && (pvT % 2.2) > 0.9;
-  renderer.draw(pctx, masterMode ? masterLook(avatar) : avatar, 100, 196,
-    { dir, anim: cheer ? 'cheers' : walking ? 'walk' : 'idle', t: pvT }, 2);
+  if (avatar) {
+    const phase = pvT % 6.6;
+    const anim = phase < 2.2 ? 'idle' : phase < 5.2 ? 'walk' : 'cheers';
+    const flip = phase >= 3.7 && phase < 5.2;
+    renderer.draw(pctx, avatar, 100, 204,
+      { dir: flip ? 'left' : 'right', anim, t: anim === 'cheers' ? phase - 5.2 : pvT, flip }, avatar.sprite ? 1.75 : 2);
+  }
   requestAnimationFrame(previewLoop);
 }
 
-$('#randomBtn').addEventListener('click', () => { avatar = randomAvatar(); syncPicker(); });
+$('#randomBtn').addEventListener('click', () => {
+  const ids = masterMode ? characters.masters : characters.guests;
+  if (ids.length) pickCharacter(ids[Math.floor(Math.random() * ids.length)]);
+});
 
 async function refreshStatus() {
   try {
@@ -105,10 +103,7 @@ function showInvite(text) {
 }
 if (masterMode) {
   $('#masterField').hidden = false;
-  // 마스터는 전용 차림(두건 + 작업복)이라 헤어·옷은 고르지 않는다
-  for (const sel of ['[data-slot="hair"]', '[data-slot="outfit"]', '[data-color="outfitColor"]']) {
-    document.querySelector(sel).closest('.part-row').hidden = true;
-  }
+  $('#pickLabel').textContent = '마스터 캐릭터';
   $('#enterBtn').textContent = '🍶 마스터로 출근';
 }
 
@@ -119,6 +114,8 @@ $('#entryForm').addEventListener('submit', async (e) => {
   btn.disabled = true;
   $('#entryError').textContent = '';
   const nickname = $('#nickname').value.trim();
+  await charactersReady;
+  avatar ??= randomAvatar();
   try {
     let res;
     if (masterMode) {
@@ -146,6 +143,7 @@ let currentSpace = null;
 let isMaster = false;
 let selfId = null;
 let selfProp = 'none';
+let selfSprite = null;
 
 // 새로고침해도 자리를 지키기 위한 세션 메모(이 탭에서만 유효). Cloudflare 판(transport 'ws')만 복귀를 지원한다.
 const SESSION_KEY = 'donghof.session';
@@ -279,6 +277,7 @@ function onSnapshot(d) {
   isMaster = d.self.role === 'MASTER';
   selfId = d.self.id;
   selfProp = d.self.avatar.prop;
+  selfSprite = d.self.avatar.sprite ?? null;
   saveSession({ spaceId: d.space.id, invite: d.space.inviteCode ?? null, x: d.self.x, y: d.self.y, prop: selfProp });
   closeMenu();
   const inRoom = d.space.type === 'PRIVATE';
@@ -491,9 +490,11 @@ function openMenu(target, cx, cy) {
     case 'self':
       title('나');
       emotes();
-      line();
-      title('손에 들기');
-      props();
+      if (!selfSprite) {     // 통짜 그림 캐릭터는 소품이 그림에 포함돼 있다
+        line();
+        title('손에 들기');
+        props();
+      }
       break;
     case 'counter':
       title(target.name);
@@ -611,8 +612,7 @@ $('#reenterBtn').addEventListener('click', () => { leaving = true; location.relo
 function save(v) { try { localStorage.setItem('donghof.profile', JSON.stringify(v)); } catch { /* noop */ } }
 function loadSaved() { try { return JSON.parse(localStorage.getItem('donghof.profile')); } catch { return null; } }
 
-buildChips();
-syncPicker();
+buildPicker();
 refreshStatus();
 const saved = loadSession();
 if (saved && !inviteCode && !masterMode) {

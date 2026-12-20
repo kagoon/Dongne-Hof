@@ -217,7 +217,7 @@ export class Space extends DurableObject {
     // 새로고침 복귀: 클라이언트가 기억한 자리로(경계 안으로 클램프). 소품을 바꿨으면 그것도 유지.
     const resume = msg.resume && Number.isFinite(msg.resume.x) && Number.isFinite(msg.resume.y) ? msg.resume : null;
     const floorMinY = isMaster ? geo.counterMinY : minY;
-    const avatar = resume && PROPS.has(resume.prop) ? { ...claims.a, prop: resume.prop } : claims.a;
+    const avatar = resume && !claims.a.sprite && PROPS.has(resume.prop) ? { ...claims.a, prop: resume.prop } : claims.a;
     let x = isMaster ? COUNTER_SPOT[0] : sx + (Math.random() * 2 - 1) * spread;
     let y = isMaster ? COUNTER_SPOT[1] : sy + (Math.random() * 2 - 1) * 30;
     if (resume) { x = resume.x; y = resume.y; }
@@ -363,7 +363,7 @@ export class Space extends DurableObject {
 
   /** 손에 든 소품 바꾸기 */
   #prop(ws, att, msg) {
-    if (!PROPS.has(msg.prop)) throw new VenueError('INVALID_AVATAR');
+    if (att.a.sprite || !PROPS.has(msg.prop)) throw new VenueError('INVALID_AVATAR');   // 통짜 그림은 소품이 그림에 포함
     if (!this.actBuckets.take(att.id)) throw new VenueError('RATE_LIMITED');
     att.a = { ...att.a, prop: msg.prop };
     ws.serializeAttachment(att);

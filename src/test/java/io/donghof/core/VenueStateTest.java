@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VenueStateTest {
-    private static final Avatar AVATAR = new Avatar("female", "ponytail", "#3b2a20", "hoodie", "#c0392b", "beer");
+    private static final Avatar AVATAR = new Avatar("female", "ponytail", "#3b2a20", "hoodie", "#c0392b", "beer", null);
 
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final VenueState venue = new VenueState(VenueRules.defaults(), now::get);

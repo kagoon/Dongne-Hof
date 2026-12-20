@@ -21,6 +21,7 @@
   <script type="module">
     import { PARTS, PALETTES, ALBA_AVATAR, masterLook } from '/js/catalog.js';
     import { PixelComposer } from '/js/render/pixelComposer.js';
+    import { CharacterSource } from '/js/render/characterSource.js';
     import { AvatarRenderer, DIRECTIONS } from '/js/render/avatarRenderer.js';
     import { PlaceholderSource } from '/js/render/placeholderSource.js';
     import { SpriteSheetSource } from '/js/render/spriteSheetSource.js';
@@ -28,7 +29,8 @@
 
     const sprites = await new SpriteSheetSource().load();
     const vector = new URLSearchParams(location.search).has('vector');
-    const r = new AvatarRenderer([sprites, new PlaceholderSource()], vector ? null : new PixelComposer());
+    const characters = await new CharacterSource().load();
+    const r = new AvatarRenderer([sprites, new PlaceholderSource()], vector ? null : new PixelComposer(), characters);
     const base = { body: 'female', hair: 'ponytail', hairColor: '#6b4426', outfit: 'hoodie', outfitColor: '#c0392b', prop: 'beer' };
 
     const rows = [];

@@ -57,7 +57,9 @@ static/
 ├─ js/catalog.js                  파츠 ID·라벨·팔레트 (서버 AvatarCatalog 와 1:1)
 ├─ js/render/avatarRenderer.js    슬롯×레이어 순서만 아는 렌더러
 ├─ js/render/spriteSheetSource.js PNG 시트 PartSource (manifest 기반)
-├─ js/render/pixelComposer.js     도트(픽셀 아트) 합성기 — 현재 기본 그림. 4방향·걷기·건배 프레임을 합성해 캐시
+├─ js/render/characterSource.js   통짜 캐릭터 그림(아틀라스) — 현재 기본. 손님 c01~c30, 마스터 m1·m2, 알바 a1·a2
+├─ assets/characters/             characters.webp + characters.json (그림 추가 시 서버 화이트리스트도 함께 수정)
+├─ js/render/pixelComposer.js     도트(픽셀 아트) 합성기 — 그림을 못 불러올 때의 예비. 4방향·걷기·건배 프레임 합성
 ├─ js/render/placeholderSource.js 벡터 도형 PartSource (예비. /dev/gallery.html?vector 로 확인)
 ├─ js/render/scenes.js            홀/별실 배경(오프스크린 캐시)
 ├─ js/game.js  js/net.js  js/main.js  js/sound.js

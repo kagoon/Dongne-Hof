@@ -17,12 +17,26 @@ public final class AvatarCatalog {
             "leather_jacket", "tracksuit", "dress", "suit");
     public static final Set<String> PROPS = Set.of("beer", "soju", "highball", "plate", "none");
 
+    /** 손님이 고를 수 있는 캐릭터 그림(static/assets/characters/characters.json 과 일치) */
+    private static final Pattern GUEST_SPRITE = Pattern.compile("^c(0[1-9]|[12][0-9]|30)$");
+    public static final Set<String> MASTER_SPRITES = Set.of("m1", "m2");
     private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
 
     private AvatarCatalog() {
     }
 
+    /** 마스터 전용 캐릭터. 고르지 않았거나 엉뚱한 값이면 m1 */
+    public static Avatar master(Avatar a) {
+        return Avatar.ofSprite(a != null && a.sprite() != null && MASTER_SPRITES.contains(a.sprite()) ? a.sprite() : "m1");
+    }
+
     public static Avatar validate(Avatar a) {
+        if (a != null && a.sprite() != null) {
+            if (!GUEST_SPRITE.matcher(a.sprite()).matches()) {
+                throw new VenueException(ErrorCode.INVALID_AVATAR);
+            }
+            return Avatar.ofSprite(a.sprite());
+        }
         if (a == null
                 || !BODIES.contains(a.body())
                 || !HAIRS.contains(a.hair())
@@ -33,7 +47,7 @@ public final class AvatarCatalog {
             throw new VenueException(ErrorCode.INVALID_AVATAR);
         }
         return new Avatar(a.body(), a.hair(), a.hairColor().toLowerCase(),
-                a.outfit(), a.outfitColor().toLowerCase(), a.prop());
+                a.outfit(), a.outfitColor().toLowerCase(), a.prop(), null);
     }
 
     private static boolean isColor(String c) {

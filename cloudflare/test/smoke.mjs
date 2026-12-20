@@ -174,8 +174,18 @@ await test('마스터: 인증, 주문서, 서빙, 퇴근 유예', async () => {
   assert.ok(m.token, JSON.stringify(m));
   const master = await join(m.token, 'hall');
   assert.equal(master.snap.self.role, 'MASTER');
-  assert.deepEqual([master.snap.self.avatar.hair, master.snap.self.avatar.outfit], ['master_bandana', 'master'], '마스터 전용 차림');
-  assert.equal((await post('/api/enter', { nickname: '사칭', avatar: { ...AVATAR, outfit: 'master' } })).code, 'INVALID_AVATAR');
+  assert.deepEqual(master.snap.self.avatar, { sprite: 'm1' }, '마스터 전용 캐릭터(기본 m1)');
+  for (const sprite of ['m1', 'a1', 'c31', 'c00', '../x', 7]) {
+    assert.equal((await post('/api/enter', { nickname: '사칭', avatar: { sprite } })).code, 'INVALID_AVATAR', String(sprite));
+  }
+  const pic = await enter('그림손님'); // 기본 enter 는 파츠 아바타
+  const g2 = await post('/api/enter', { nickname: '그림손님', avatar: { sprite: 'c07', hair: 'ignored' } });
+  const G2 = await join(g2.token, 'hall');
+  assert.deepEqual(G2.snap.self.avatar, { sprite: 'c07' });
+  G2.ws.send(JSON.stringify({ op: 'prop', prop: 'beer' }));
+  await sleep(150);
+  assert.ok(G2.events.some((e) => e.type === 'error' && e.data.code === 'INVALID_AVATAR'), '그림 캐릭터는 소품 변경 불가');
+  G2.ws.close(); void pic;
   assert.equal(master.snap.counter.mode, 'MASTER');
   assert.equal((await post('/api/master/login', { secret: MASTER_SECRET, nickname: '둘째', avatar: AVATAR })).code, 'MASTER_ALREADY_ONLINE');
   assert.equal((await join(m.token, room.roomId, { invite: room.inviteCode })).error, 'MASTER_HALL_ONLY');
