@@ -65,6 +65,7 @@
 
     <ol id="chatLog" class="chat-log" aria-live="polite"></ol>
     <div id="toast" class="toast" hidden></div>
+    <div id="banner" class="banner" role="status" hidden></div>
 
     <aside id="orderInbox" class="order-inbox" hidden>
       <h3>🧾 주문서</h3>
@@ -124,7 +125,7 @@
   <!-- ============ 연결 끊김 ============ -->
   <dialog id="disconnectModal" class="modal">
     <h2>연결이 끊겼어요</h2>
-    <p>잠깐 자리를 비우셨나 봐요. 다시 들어오시겠어요?</p>
+    <p id="disconnectText">잠깐 자리를 비우셨나 봐요. 다시 들어오시겠어요?</p>
     <button id="reenterBtn" class="primary">다시 입장</button>
   </dialog>
 

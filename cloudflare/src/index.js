@@ -74,7 +74,9 @@ async function api(request, env, url, path) {
 
   if (method === 'GET' && path === '/api/status') {
     const [hall, rooms] = await Promise.all([spaceOf(env, HALL_ID).hallInfo(), lobbyOf(env).roomCount()]);
-    return json({ hall: { count: hall.count, capacity: hall.capacity }, counter: hall.counter, rooms, transport: 'ws' });
+    return json({ hall: { count: hall.count, capacity: hall.capacity }, counter: hall.counter, rooms, transport: 'ws',
+      version: env.APP_VERSION || env.CF_VERSION_METADATA?.id || 'dev',   // APP_VERSION 은 로컬 테스트용
+    });
   }
 
   if (method === 'GET' && path === '/api/rooms') return json(await lobbyOf(env).listRooms());

@@ -83,6 +83,7 @@ $('#randomBtn').addEventListener('click', () => { avatar = randomAvatar(); syncP
 async function refreshStatus() {
   try {
     const s = await api.status();
+    loadedVersion ??= s.version ?? null;
     $('#hallStatus').textContent = `홀 ${s.hall.count}/${s.hall.capacity}명 · 별실 ${s.rooms}개 · ${s.counter.name} 근무중`;
   } catch {
     $('#hallStatus').textContent = '가게 문 여는 중…';
@@ -166,6 +167,39 @@ function exitToEntry() {
   location.href = location.pathname;
 }
 
+// ---- 배포 감지: 서버 버전이 이 화면을 불러온 때와 달라졌으면 스스로 다시 불러온다 ----
+// 새로고침해도 같은 자리로 복귀하므로 손님에게는 화면이 한 번 깜빡이는 정도다.
+let loadedVersion = null;
+let reloadPending = false;
+async function checkVersion() {
+  try {
+    const { version } = await api.status();
+    if (!version) return;
+    if (loadedVersion === null) { loadedVersion = version; return; }
+    if (version !== loadedVersion && !reloadPending) {
+      reloadPending = true;
+      reloadWhenIdle();
+    }
+  } catch { /* 다음 기회에 */ }
+}
+function reloadWhenIdle() {
+  // 채팅을 치는 중이거나 창이 열려 있으면 끝날 때까지 기다린다
+  const busy = $('#chatInput').value.trim() !== '' || document.querySelector('dialog[open]') || !$('#ctxMenu').hidden;
+  if (busy) return void setTimeout(reloadWhenIdle, 1500);
+  leaving = true;       // 확인 창 없이
+  location.reload();
+}
+setInterval(() => { if (net && !document.hidden) checkVersion(); }, 5 * 60_000);
+
+function showBanner(text) {
+  const b = $('#banner');
+  b.textContent = text;
+  b.hidden = false;
+}
+function hideBanner() {
+  $('#banner').hidden = true;
+}
+
 // 실수로 새로고침·탭 닫기를 누르면 브라우저가 한 번 물어본다
 window.addEventListener('beforeunload', (e) => {
   if (!net || leaving) return;
@@ -205,20 +239,31 @@ function startGame(res, invite = null, resumed = false) {
 
   let opened = false;
   net = createNet(res, invite, (ev) => game.handle(ev), (state, info) => {
-    if (state === 'open') { opened = true; return; }
     if (leaving) return;
+    if (state === 'open') { opened = true; return; }
+    if (state === 'reconnecting') return showBanner('다시 연결하는 중…');
+    if (state === 'reconnected') {
+      hideBanner();
+      checkVersion();   // 배포 때문에 끊긴 거라면 화면도 새 버전으로
+      return;
+    }
+    hideBanner();
     if (info) console.warn('connection', info);
     if (resumed && !opened) {          // 복귀 실패(만료·만석 등): 입장 화면으로
       net = null;
       clearSession();
       $('#game').hidden = true;
       $('#entry').hidden = false;
-      $('#entryError').textContent = info || '이전 자리가 정리됐어요. 다시 입장해 주세요.';
+      $('#entryError').textContent = '이전 자리가 정리됐어요. 다시 입장해 주세요.';
       requestAnimationFrame(previewLoop);
       return;
     }
+    $('#disconnectText').textContent = info === 'replaced'
+      ? '다른 탭에서 같은 자리로 접속했어요.'
+      : '잠깐 자리를 비우셨나 봐요. 다시 들어오시겠어요?';
     if (!$('#disconnectModal').open) $('#disconnectModal').showModal();
-  });
+  }, () => (Number.isFinite(session?.x)
+    ? { spaceId: session.spaceId, x: session.x, y: session.y, prop: session.prop } : null));
   net.connect();
 }
 

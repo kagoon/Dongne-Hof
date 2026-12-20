@@ -160,3 +160,6 @@ input, select { font: inherit; }
 .ctx-menu .row { display: flex; gap: 2px; padding: 0 2px; }
 .ctx-menu .row button { flex: 1; text-align: center; padding: 8px 0; font-size: 19px; }
 .ctx-menu .row button[aria-pressed="true"] { background: rgba(255,179,92,.3); }
+
+.banner { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); padding: 7px 16px; border-radius: 999px;
+  background: rgba(20,10,24,.85); border: 1px solid rgba(255,179,92,.4); font-size: 13px; pointer-events: none; }
