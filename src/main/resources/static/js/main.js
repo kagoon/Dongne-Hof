@@ -343,7 +343,7 @@ function onSnapshot(d) {
   $('#roomModal').open && $('#roomModal').close();
   for (const t of leaving$.values()) clearTimeout(t);   // 공간을 옮기면 이전 공간의 알림은 버린다
   leaving$.clear();
-  logChat('', inRoom ? `「${d.space.name}」에 들어왔어요.` : '홀에 들어왔어요. 바닥을 눌러 걸어 보세요!', 'system');
+  logChat('', inRoom ? `「${d.space.name}」에 들어왔어요.` : (TOUCH ? '홀에 들어왔어요. 바닥을 눌러 걸어 보세요!' : '홀에 들어왔어요. WASD 키나 바닥 클릭으로 걸어 보세요!'), 'system');
   if (!tipShown) {
     tipShown = true;
     logChat('', TOUCH ? '사람이나 테이블을 길게 누르면 할 수 있는 일이 나와요.' : '사람이나 테이블을 우클릭하면 할 수 있는 일이 나와요.', 'system');
@@ -671,6 +671,32 @@ document.addEventListener('pointerdown', (e) => {
   if (!$('#ctxMenu').hidden && !$('#ctxMenu').contains(e.target) && e.target !== $('#stage')) closeMenu();
 });
 window.addEventListener('blur', closeMenu);
+
+// ---------------- 키보드: WASD·방향키로 걷기(PC)
+const STEER_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const held = new Set();
+function steer() {
+  let x = 0, y = 0;
+  for (const code of held) { x += STEER_KEYS[code][0]; y += STEER_KEYS[code][1]; }
+  game?.steer(Math.sign(x), Math.sign(y));
+}
+function releaseKeys() { if (held.size) { held.clear(); steer(); } }
+// 글을 쓰는 중이거나 창이 떠 있으면 걷지 않는다. 자판이 한글이어도 되게 글자가 아니라 키 자리(code)로 본다.
+function typingNow() {
+  const el = document.activeElement;
+  return (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable))
+    || !!document.querySelector('dialog[open]');
+}
+document.addEventListener('keydown', (e) => {
+  if (!STEER_KEYS[e.code] || $('#game').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (typingNow()) { releaseKeys(); return; }
+  e.preventDefault();                       // 방향키로 화면이 밀리지 않게
+  if (!held.has(e.code)) { held.add(e.code); closeMenu(); steer(); }
+});
+document.addEventListener('keyup', (e) => { if (held.delete(e.code)) steer(); });
+window.addEventListener('blur', releaseKeys);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(); });
+document.addEventListener('focusin', () => { if (typingNow()) releaseKeys(); });
 
 // ---------------- 키보드: Enter 로 채팅창, Esc 로 닫기
 document.addEventListener('keydown', (e) => {

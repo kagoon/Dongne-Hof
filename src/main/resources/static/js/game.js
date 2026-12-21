@@ -11,6 +11,8 @@ const CHEERS_MS = 1600;
 const DISH_MS = 40_000;          // 서빙된 안주를 다 먹는 데 걸리는 시간(주인이 곁에 있는 동안만 흐른다)
 const DISH_KEEP_MS = 6 * 60_000; // 주인이 자리를 떠나 있어도 이 시간이 지나면 치운다
 const DISH_REACH = 120;          // 이 거리 안에 있어야 먹는다
+const STEER_EVERY_MS = 220;       // 키보드로 걸을 때 목적지를 다시 잡는 간격(서버 이동 제한: 초당 8번)
+const STEER_LEAD = 64;            // 그때마다 이만큼 앞을 목적지로 잡는다
 const SIT_MS = 900;               // 앉는(일어나는) 데 걸리는 시간
 const TABLE_TOP = 38;            // 상판 높이(scenes.js 의 TABLE_H 와 같다)
 const DRINKS = new Set(['생맥주', '맥주', '소주', '하이볼', '와인', '물']);
@@ -129,6 +131,8 @@ export class Game {
         const e = this.entities.get(d.id);
         if (!e) return;
         this.#active(e);
+        // 키보드로 걷는 동안 돌아오는 내 이동 확인은 이미 지난 목적지라서 무시한다(되돌려 놓으면 걸음이 덜컥거린다)
+        if (d.id === this.selfId && performance.now() < (this.steerQuiet ?? 0)) return;
         if (d.id !== this.selfId || Math.hypot(e.tx - d.x, e.ty - d.y) > 2) {
           e.tx = d.x; e.ty = d.y;
         }
@@ -821,7 +825,44 @@ export class Game {
     requestAnimationFrame((t) => this.#frame(t));
   }
 
+  /** 키보드(WASD·방향키)로 걷기: 누르고 있는 방향. (0,0) 이면 멈춘다. */
+  steer(dx, dy) {
+    const was = this.steerDir;
+    this.steerDir = dx || dy ? { x: dx, y: dy } : null;
+    if (was && !this.steerDir) {                 // 키를 떼면 그 자리에 선다
+      const me = this.entities.get(this.selfId);
+      if (me && me.moving) { me.path = []; this.steerQuiet = performance.now() + 500; this.#walkTo(me, me.x, me.y); }
+    }
+    if (!was && this.steerDir) this.steerAt = 0;  // 누르자마자 출발
+  }
+
+  #steer() {
+    const d = this.steerDir, me = this.entities.get(this.selfId);
+    const now = performance.now();
+    if (!d || !me || !this.space || now < (this.steerAt ?? 0)) return;
+    this.steerAt = now + STEER_EVERY_MS;
+    const [minX, minY, maxX, maxY] = this.space.bounds;
+    const floorMinY = me.role === 'MASTER' && this.space.type === 'HALL' ? 232 : minY;
+    const n = Math.hypot(d.x, d.y);
+    // 테이블에 막히면 덜 가 보고, 그래도 막히면 벽을 타듯 한 축으로만 간다
+    const tryDir = (ux, uy) => {
+      for (const len of [STEER_LEAD, 40, 20]) {
+        const x = Math.max(minX, Math.min(maxX, me.x + ux * len)), y = Math.max(floorMinY, Math.min(maxY, me.y + uy * len));
+        const clear = [0.5, 1].every((k) => !this.scene.tableAt(me.x + (x - me.x) * k, me.y + (y - me.y) * k, 3));
+        if (clear && Math.hypot(x - me.x, y - me.y) > 2) return { x, y };
+      }
+      return null;
+    };
+    const to = tryDir(d.x / n, d.y / n) ?? (d.x && d.y ? tryDir(Math.sign(d.x), 0) ?? tryDir(0, Math.sign(d.y)) : null);
+    if (!to) return;
+    this.pendingAction = null;
+    me.path = [];
+    this.steerQuiet = now + 500;
+    this.#walkTo(me, to.x, to.y);
+  }
+
   #update(dt) {
+    this.#steer();
     for (const e of this.entities.values()) {
       const dx = e.tx - e.x;
       const dy = e.ty - e.y;
