@@ -10,7 +10,7 @@ from PIL import Image
 cid=sys.argv[1]; src=f'../sheets/{sys.argv[2] if len(sys.argv)>2 else cid}'   # 둘째 인자: 다른 캐릭터의 시트를 빌려 쓸 때
 spec=json.load(open(f'{src}/motions.json')); COLS=4; STAND=208
 ANCHOR={'walk':'head','stagger':'hip'}     # 나머지는 발 중심
-DUR={'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
+DUR={'wave':1.4,'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
 
 def defringe(rgb,alpha,solid=250,rounds=8):
     """반투명한 가장자리 픽셀의 색을 안쪽(완전히 불투명한 곳)의 색으로 바꾼다.
@@ -27,6 +27,9 @@ def cells(path):
     """칸마다 캐릭터 덩어리를 찾아 RGBA 로 돌려준다."""
     img=cv2.imread(path, cv2.IMREAD_UNCHANGED)
     has_alpha=img.shape[2]==4 and (img[...,3]<10).mean()>0.3      # 배경이 실제로 투명한 그림
+    if has_alpha:
+        e=img[...,3]; edge=np.concatenate([e[0],e[-1],e[:,0],e[:,-1]])
+        messy=(edge<10).mean()<0.9      # 투명하긴 한데 배경에 흰 얼룩·무늬가 남아 있는 그림
     if img.shape[2]==4:
         al=img[...,3:].astype(np.float32)/255; flat=(img[...,:3]*al+255*(1-al)).astype(np.uint8)
     else: flat=img
@@ -34,7 +37,15 @@ def cells(path):
     near=(flat.min(axis=2)>=208).astype(np.uint8)
     if has_alpha:
         # 그림에 들어 있는 투명 정보를 그대로 쓴다(흰색을 다시 지우지 않는다 → 흰 옷·거품·하이라이트가 깎이지 않는다)
-        alpha=img[...,3].copy(); fg=(alpha>40).astype(np.uint8)
+        alpha=img[...,3].copy(); fg=(alpha>128).astype(np.uint8)
+        if messy:
+            # 남은 배경(반투명 얼룩 + 불투명한 흰 바탕)을 한꺼번에 걷어낸다: 가장자리와 이어진 '투명하거나 흰' 영역이 배경
+            cand=((alpha<128)|(near>0)).astype(np.uint8)
+            _,lab=cv2.connectedComponents(cand,connectivity=4)
+            border=set(np.unique(np.concatenate([lab[0],lab[-1],lab[:,0],lab[:,-1]])))-{0}
+            fg=(~np.isin(lab,list(border))).astype(np.uint8)
+            alpha=np.where(fg>0,255,0).astype(np.uint8)
+        fg=cv2.morphologyEx(fg,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
     else:
         _,lab=cv2.connectedComponents(near,connectivity=4)
         border=set(np.unique(np.concatenate([lab[0],lab[-1],lab[:,0],lab[:,-1]])))-{0}
@@ -47,6 +58,9 @@ def cells(path):
         for c in range(COLS):
             ids=[i for i in range(1,k) if stats[i][cv2.CC_STAT_AREA]>40 and int(cent[i][0]//cw)==c and int(cent[i][1]//ch)==r]
             if not ids: out.append(None); continue
+            # 몸(가장 큰 덩어리)에서 멀리 떨어진 부스러기는 버린다. 가까이 붙은 것(웃음 표시, 김)은 남긴다.
+            big=max(ids,key=lambda i:stats[i][cv2.CC_STAT_AREA]); bx,by,bw,bh=stats[big][:4]; pad=28
+            ids=[i for i in ids if i==big or (stats[i][0]<bx+bw+pad and stats[i][0]+stats[i][2]>bx-pad and stats[i][1]<by+bh+pad and stats[i][1]+stats[i][3]>by-pad)]
             m=np.isin(labels,ids).astype(np.uint8); ys,xs=np.where(m>0); x0,x1,y0,y1=xs.min(),xs.max()+1,ys.min(),ys.max()+1
             if has_alpha:
                 # 원본의 투명 경계는 거칠어서(울퉁불퉁) 그대로 쓰면 가장자리가 뜯긴 것처럼 보인다

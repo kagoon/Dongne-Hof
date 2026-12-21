@@ -13,7 +13,7 @@
 const WALK_FPS = 7;   // 걷기 그림 넘기는 속도
 
 // 모션 그림(캐릭터별 파일 motions/<id>.webp + .json)이 있는 캐릭터는 동작마다 그려 둔 컷을 재생한다.
-//   { scale, face, motions:{ breathe|blink|look|primp|fold|walk|cheers|laugh|drink|sip|wine|eat|doze|stagger: { dur(초), frames:[{x,y,w,h,ax}] } } }
+//   { scale, face, motions:{ breathe|blink|look|primp|fold|wave|walk|cheers|laugh|drink|sip|wine|eat|doze|stagger: { dur(초), frames:[{x,y,w,h,ax}] } } }
 // 가게에 들어온 캐릭터 것만, 처음 그릴 때 불러온다. 받는 동안에는 위의 기본 그림으로 보인다.
 const CHEERS_ORDER = [0, 1, 2, 3, 3, 3, 3, 3, 2, 1];   // 잔을 들고 → 잠깐 멈췄다 → 내린다
 const IDLE_PERIOD = 17;                                 // 대기: 숨쉬다가 가끔 눈을 깜빡이고 두리번거린다

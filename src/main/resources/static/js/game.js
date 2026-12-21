@@ -14,8 +14,15 @@ const TABLE_TOP = 38;            // 상판 높이(scenes.js 의 TABLE_H 와 같�
 const DRINKS = new Set(['생맥주', '맥주', '소주', '하이볼', '와인']);
 const DRINK_MOTION = { 소주: 'sip' };   // 소주만 작은 잔으로, 나머지 술은 모두 맥주 마시는 동작('drink')
 const TABLE_REACH = 115;         // 테이블 중심에서 이 거리 안에 서 있으면 그 테이블 사람
-const TIPSY_AFTER = 3;           // 이만큼 마시면 한동안 비틀거리며 걷는다
-const TIPSY_MS = 120_000;
+// 취기: 실제로 마신 만큼 오르고(한 모금마다), 시간이 지나거나 안주를 먹으면 내려간다.
+//   한 잔은 12모금쯤 → 혼자 소주 한 병(24)이나 맥주 두 잔(24)이면 취한다. 여럿이 나눠 마시면 그만큼 덜 취한다.
+const BUZZ = { 소주: 2 };         // 한 모금에 오르는 취기(나머지 술은 1)
+const BUZZ_ON = 16;              // 이 이상이면 취해서 비틀거리며 걷고 딸꾹질을 한다
+const BUZZ_OFF = 8;              // 이 아래로 내려가면 깬다
+const BUZZ_MAX = 40;
+const BUZZ_DECAY_MS = 20_000;    // 이 시간마다 1씩 깬다
+const BUZZ_SNACK = 1;            // 안주 한 입에 깨는 양
+const HICCUP_MS = [9000, 16000]; // 취했을 때 딸꾹질 간격
 const DOZE_AFTER_MS = 180_000;   // 이만큼 가만히 있으면 존다
 const LAUGH_RE = /[ㅋㅎ]{3,}|하하|ㅋㅋ$/;
 const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
@@ -173,8 +180,20 @@ export class Game {
       x: p.x, y: p.y, tx: p.x, ty: p.y,
       dir: 'down', moving: false, t: Math.random() * 10,
       bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, flip: null, path: null,
-      motion: null, lastActive: performance.now(), drinks: 0, tipsyUntil: 0,
+      motion: null, lastActive: performance.now(), buzz: 0, tipsy: false, buzzAt: performance.now(), hiccupAt: 0,
     };
+  }
+
+  /** 취기 올리고 내리기. 문턱을 넘으면 취하고, 충분히 내려가면 깬다. */
+  #buzz(e, delta) {
+    e.buzz = Math.max(0, Math.min(BUZZ_MAX, e.buzz + delta));
+    if (!e.tipsy && e.buzz >= BUZZ_ON) {
+      e.tipsy = true;
+      e.hiccupAt = performance.now() + 1500;
+      e.emote = { text: '🥴', from: performance.now(), until: performance.now() + 2200 };
+    } else if (e.tipsy && e.buzz < BUZZ_OFF) {
+      e.tipsy = false;
+    }
   }
 
   /** 그려 둔 동작(웃기·마시기·졸기) 재생. 모션 그림이 없는 캐릭터는 무시된다. */
@@ -224,7 +243,7 @@ export class Game {
     switch (d.kind) {
       case 'wave':
         if (!t) return;
-        face(a, t); emote(a, '👋'); fly('👋'); pop();
+        face(a, t); emote(a, '👋'); fly('👋'); pop(); this.#motion(a, 'wave', 1400);
         line = `${to}에게 인사했어요 👋`;
         break;
       case 'clink':
@@ -292,7 +311,6 @@ export class Game {
       x = slots.find((sx) => !others.some((o) => Math.abs(o.x - sx) < step - 4)) ?? table.x;
       y = table.y - TABLE_TOP - 4;
     }
-    if (DRINKS.has(name) && ++e.drinks >= TIPSY_AFTER) { e.drinks = 0; e.tipsyUntil = now + TIPSY_MS; }
     this.dishes.push({
       ownerId: e.id, nickname: e.nickname, img, name, from, table, x, y,
       start: now, eaten: 0, bites: 0, landed: false, drink: DRINKS.has(name),
@@ -653,6 +671,14 @@ export class Game {
       if (e.motion && !e.motion.loop && e.motion.until <= performance.now()) e.motion = null;
       else if (e.motion?.loop && e.motion.until <= performance.now() && e.motion.name !== 'doze') e.motion = null;
       // 한참 가만히 있으면 존다(무언가 하면 깬다). 졸기 메뉴로 재운 것은 시간이 지나면 깬다.
+      // 취기는 시간이 지나면 조금씩 깬다. 취해 있는 동안에는 가끔 딸꾹질.
+      const t = performance.now();
+      if (e.buzz > 0 && t - e.buzzAt >= BUZZ_DECAY_MS) { e.buzzAt = t; this.#buzz(e, -1); }
+      else if (e.buzz === 0) e.buzzAt = t;
+      if (e.tipsy && t >= e.hiccupAt) {
+        e.hiccupAt = t + HICCUP_MS[0] + ((e.id.charCodeAt(e.id.length - 1) * 977 + Math.floor(t / 1000)) % (HICCUP_MS[1] - HICCUP_MS[0]));
+        if (!e.emote || e.emote.until < t) e.emote = { text: '딸꾹', from: t, until: t + 1100 };
+      }
       const idle = performance.now() - e.lastActive;
       if (!e.motion && !e.moving && idle > DOZE_AFTER_MS) e.motion = { name: 'doze', start: performance.now(), until: Infinity, loop: true };
       else if (e.motion?.name === 'doze' && e.motion.until !== Infinity && e.motion.until <= performance.now()) e.motion = null;
@@ -720,6 +746,7 @@ export class Game {
         d.bites = bite;
         const who = eaters[bite % eaters.length];
         who.emote = { text: d.drink ? '꿀꺽' : '냠', from: now, until: now + 900 };
+        this.#buzz(who, d.drink ? (BUZZ[d.name] ?? 1) : -BUZZ_SNACK);
         this.#motion(who, d.drink ? (DRINK_MOTION[d.name] ?? 'drink') : 'eat', 2500);
         if (Math.abs(d.x - who.x) > 8) who.flip = d.x < who.x;
         for (let k = 0; k < 4; k++) this.#spark(d.x, d.y - 6, d.drink ? '#ffe9a8' : '#e8b56a');
@@ -885,7 +912,7 @@ export class Game {
     const t = anim === 'cheers' && e.avatar.sprite ? (now - (e.cheersUntil - CHEERS_MS)) / 1000 : e.t;
     const flip = e.danceUntil > now && !e.moving ? Math.floor(e.t * 5) % 2 === 0 : e.flip;
     const pose = { dir, anim, t: Math.max(0, t), flip };
-    if (anim === 'walk' && e.tipsyUntil > now) pose.motion = { name: 'stagger' };
+    if (anim === 'walk' && e.tipsy) pose.motion = { name: 'stagger' };
     else if (anim === 'idle' && e.motion) pose.motion = { name: e.motion.name, t: (now - e.motion.start) / 1000, loop: e.motion.loop };
     this.renderer.draw(this.ctx, e.avatar, e.x, y, pose);
   }
