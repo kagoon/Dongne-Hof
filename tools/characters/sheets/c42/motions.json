@@ -1,0 +1,14 @@
+{"face":"right","sheets":[
+ ["stand.png",[["blink",4,0.45]]],
+ ["walk.png",[["walk",8]]],
+ ["breath.png",[["breathe",6]]],
+ ["look.png",[["look",8]]],
+ ["lapel.png",[["lapel",8,1.4]]],
+ ["drink.png",[["drink",12]]],
+ ["toast.png",[["cheers",8]]],
+ ["soju.png",[["sip",12,2.4]]],
+ ["snack.png",[["eat",12,2.4]]],
+ ["heart.png",[["heart",8,1.5]]],
+ ["laugh.png",[["laugh",8]]],
+ ["sleep.png",[["doze",12]]],
+ ["stagger.png",[["stagger",12]]]]}

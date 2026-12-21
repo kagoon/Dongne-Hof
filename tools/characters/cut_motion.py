@@ -10,7 +10,7 @@ from PIL import Image
 cid=sys.argv[1]; src=f'../sheets/{sys.argv[2] if len(sys.argv)>2 else cid}'   # 둘째 인자: 다른 캐릭터의 시트를 빌려 쓸 때
 spec=json.load(open(f'{src}/motions.json')); COLS=4; STAND=208
 ANCHOR={'walk':'head','stagger':'hip'}     # 나머지는 발 중심
-DUR={'sleeve':1.4,'hair':1.4,'sigh':1.8,'watch':1.7,'wink':1.0,'flower':1.6,'heart':1.6,'wave':1.4,'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
+DUR={'lapel':1.4,'bow':1.5,'order':2.0,'guide':1.8,'carry':0.96,'serve':1.6,'polish':2.0,'sleeve':1.4,'hair':1.4,'sigh':1.8,'watch':1.7,'wink':1.0,'flower':1.6,'heart':1.6,'wave':1.4,'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
 
 def defringe(rgb,alpha,solid=250,rounds=8):
     """반투명한 가장자리 픽셀의 색을 안쪽(완전히 불투명한 곳)의 색으로 바꾼다.

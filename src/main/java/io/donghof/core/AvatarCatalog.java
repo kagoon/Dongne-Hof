@@ -21,7 +21,7 @@ public final class AvatarCatalog {
      * 고를 수 있는 캐릭터 그림. static/assets/characters/characters.json 의 guests·masters 와 같아야 한다.
      * 캐릭터를 추가하면(아틀라스 재생성) 여기도 함께 고친다. Cloudflare 판은 json 을 직접 읽어 자동으로 따라간다.
      */
-    public static final Set<String> GUEST_SPRITES = Set.of("c32", "c39", "c40", "c41")   // 시험 기간: 셔츠남만. 꺼 둔 손님은 tools/characters/cuts/active.json 의 off;
+    public static final Set<String> GUEST_SPRITES = Set.of("c39", "c40", "c41", "c42")   // 시험 기간: 셔츠남만. 꺼 둔 손님은 tools/characters/cuts/active.json 의 off;
     public static final Set<String> MASTER_SPRITES = Set.of("m1");
     private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
 

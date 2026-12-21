@@ -102,11 +102,14 @@ export class CharacterSource {
       const k = loop ? (t % mo.dur) / mo.dur : Math.min(0.999, Math.max(0, t / mo.dur));
       return mo.frames[Math.floor(k * mo.frames.length)];
     };
-    if (pose.anim === 'walk') return at(pose.motion?.name === 'stagger' ? 'stagger' : 'walk', pose.t) ?? at('walk', pose.t);
+    // 걷는 동안: 비틀거리기(stagger)나 쟁반 들고 걷기(carry)처럼 걸음을 대신하는 동작이 있으면 그것으로
+    if (pose.anim === 'walk') return (pose.motion ? at(pose.motion.name, pose.t) : null) ?? at('walk', pose.t);
     if (pose.anim === 'cheers') {
       const mo = m.cheers;
       if (!mo) return null;
       const k = Math.min(0.999, Math.max(0, pose.t / mo.dur));
+      // 4컷짜리는 들었다 멈췄다 내리는 순서로, 그보다 긴 것은 그린 순서대로 한 번
+      if (mo.frames.length > 4) return mo.frames[Math.floor(k * mo.frames.length)];
       return mo.frames[Math.min(mo.frames.length - 1, CHEERS_ORDER[Math.floor(k * CHEERS_ORDER.length)])];
     }
     if (pose.motion) {

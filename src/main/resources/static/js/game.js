@@ -32,7 +32,7 @@ const PRI = { direct: 2, social: 3, chat: 4, habit: 5, doze: 6, look: 7 };
 const SAME_MOTION_MS = 5000;     // 같은 동작을 연달아 하지 않는다
 const CHAT_MOTION_MS = 3000;     // 채팅으로 나오는 동작 사이의 간격
 const NEAR = 320;                // 남에게 저절로 반응하는 거리
-const MOTION_MS = { laugh: 1500, wave: 1400, heart: 1600, primp: 1800, fold: 2600, look: 2000, blink: 600, wink: 1000, sigh: 1800, hair: 1400, sleeve: 1400, watch: 1700, flower: 1600 };
+const MOTION_MS = { lapel: 1400, bow: 1500, order: 2000, guide: 1800, serve: 1600, polish: 2000, laugh: 1500, wave: 1400, heart: 1600, primp: 1800, fold: 2600, look: 2000, blink: 600, wink: 1000, sigh: 1800, hair: 1400, sleeve: 1400, watch: 1700, flower: 1600 };
 const DOZE_AFTER_MS = 180_000;   // 이만큼 가만히 있으면 존다
 const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
 const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
@@ -55,7 +55,7 @@ export class Game {
     this.particles = [];
     this.counter = { mode: 'ALBA', name: '알바' };
     this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', ...NPC_HOME });
-    Object.assign(this.npc, { state: 'idle', jobs: [], route: [], waitUntil: 0, retries: 0 });
+    Object.assign(this.npc, { state: 'idle', jobs: [], route: [], waitUntil: 0, retries: 0, byeUntil: 0, carry: false, idleAt: 0 });
     this.dishImages = new Map();
     this.dishes = [];              // 테이블 위에 놓인 안주·술
     this.hoverTable = null;
@@ -97,10 +97,12 @@ export class Game {
         this.entities.set(d.id, this.#makeEntity(d));
         this.hooks.onPresence?.('join', d.id, d.nickname);
         this.#newcomer(this.entities.get(d.id));
+        if (this.#npcFree()) this.#npcMotion('bow');            // 손님 입장: 알바가 허리 숙여 인사
         this.hooks.onRoster?.(this.#guestCount());
         return;
       case 'player.leave':
         this.hooks.onPresence?.('leave', d.id, this.entities.get(d.id)?.nickname);
+        if (this.#npcFree()) this.#npcMotion('wave');           // 손님 퇴장: 손 흔들기
         this.entities.delete(d.id);
         this.hooks.onRoster?.(this.#guestCount());
         return;
@@ -146,12 +148,22 @@ export class Game {
         if (d.id === this.selfId) this.hooks.onSelfProp?.(d.prop);
         return;
       }
-      case 'counter':
+      case 'counter': {
+        const was = this.counter.mode;
         this.counter = d;
-        this.npc.nickname = d.name;
-        if (d.mode !== 'ALBA' && this.space?.type === 'HALL') this.#npcReset(true);   // 마스터 출근: 알바는 주방으로
+        if (d.mode === 'ALBA') this.npc.nickname = d.name;   // 사장님이 오면 알바는 제 이름표 그대로 인사하고 들어간다
+        if (this.space?.type === 'HALL') {
+          if (d.mode !== 'ALBA') {              // 사장님 복귀: 알바는 인사하고 들어간다
+            this.#npcReset(true);
+            if (was === 'ALBA' && this.#npcMotion('wave')) this.npc.byeUntil = performance.now() + MOTION_MS.wave;
+          } else if (was !== 'ALBA') {          // 사장님 부재: 알바가 나와서 인사
+            this.npc.byeUntil = 0;
+            this.#npcMotion('bow');
+          }
+        }
         this.hooks.onCounter?.(d);
         return;
+      }
       case 'dish.served': return this.#dish(d);
       default:
         this.hooks.onOther?.(ev);
@@ -403,14 +415,29 @@ export class Game {
   /** 홀에서는 알바 근무 중일 때 늘 보이고, 별실에서는 서빙하러 들어와 있는 동안만 보인다 */
   #npcVisible() {
     if (!this.space) return false;
-    return this.space.type === 'HALL' ? this.counter.mode === 'ALBA' : this.npc.state !== 'idle';
+    // 홀: 알바 근무 중이거나, 사장님이 돌아와 인사하고 들어가는 잠깐 동안
+    return this.space.type === 'HALL' ? (this.counter.mode === 'ALBA' || performance.now() < this.npc.byeUntil) : this.npc.state !== 'idle';
+  }
+
+  /** 알바가 제자리(카운터)에 한가하게 서 있는가 */
+  #npcFree() {
+    return this.space?.type === 'HALL' && this.counter.mode === 'ALBA' && this.npc.state === 'idle' && !this.npc.jobs.length;
+  }
+
+  /** 알바 동작(인사·주문 받아 적기·잔 닦기 등). 그 그림이 없으면 아무 일도 없다. */
+  #npcMotion(name) {
+    const n = this.npc;
+    if (!this.renderer.hasMotion(n.avatar, name)) return false;
+    const now = performance.now();
+    n.motion = { name, start: now, until: now + (MOTION_MS[name] ?? 1600), loop: false, pri: PRI.social };
+    return true;
   }
 
   /** 제자리로 되돌린다. deliver 면 들고 있던 주문은 그 자리에서 건넨 것으로 친다. */
   #npcReset(deliver) {
     const n = this.npc;
     if (deliver) for (const job of n.jobs) if (!job.visit) this.#handOver(job, { x: 600, y: 200 });
-    Object.assign(n, { ...NPC_HOME, tx: NPC_HOME.x, ty: NPC_HOME.y, state: 'idle', jobs: [], route: [], moving: false, flip: null, dir: 'down', bubble: null });
+    Object.assign(n, { ...NPC_HOME, tx: NPC_HOME.x, ty: NPC_HOME.y, state: 'idle', jobs: [], route: [], moving: false, flip: null, dir: 'down', bubble: null, motion: null, carry: false, idleAt: 0 });
   }
 
   #handOver(job, from) {
@@ -457,8 +484,17 @@ export class Game {
       n.x = door.x; n.y = door.y;
     }
     n.retries = 0;
-    n.state = 'going';
-    n.route = this.#npcRouteTo(this.entities.get(n.jobs[0].visit ? n.jobs[0].forId : n.jobs[0].d.forId));
+    n.carry = !n.jobs[0].visit;                 // 음식을 나를 때는 쟁반을 들고 걷는다
+    const go = () => {
+      n.state = 'going';
+      n.route = this.#npcRouteTo(this.entities.get(n.jobs[0].visit ? n.jobs[0].forId : n.jobs[0].d.forId));
+    };
+    // 카운터에서 출발할 때는 먼저 수첩에 주문을 받아 적는다
+    if (n.state === 'idle' && this.space.type === 'HALL' && n.carry && this.#npcMotion('order')) {
+      n.state = 'noting';
+      n.waitUntil = performance.now() + MOTION_MS.order;
+      n.afterNote = go;
+    } else go();
   }
 
   #npcReturn() {
@@ -478,8 +514,19 @@ export class Game {
     n.t += dt;
     if (!this.space || !this.scene) return;
     if (this.space.type === 'HALL' && this.counter.mode !== 'ALBA') return;
+    if (n.motion && n.motion.until <= now) n.motion = null;
     if (n.state === 'idle') {
-      if (n.jobs.length) this.#npcDepart();
+      if (n.jobs.length) return this.#npcDepart();
+      // 주문이 없을 때: 잔을 닦거나 두리번거린다
+      if (!n.idleAt) n.idleAt = now + 5000 + Math.random() * 6000;
+      else if (now >= n.idleAt && !n.motion) {
+        n.idleAt = now + 7000 + Math.random() * 8000;
+        if (this.space.type === 'HALL') this.#npcMotion(Math.random() < 0.65 ? 'polish' : 'look');
+      }
+      return;
+    }
+    if (n.state === 'noting') {
+      if (now >= n.waitUntil) { const go = n.afterNote; n.afterNote = null; n.motion = null; go?.(); }
       return;
     }
     if (n.state === 'serving') {
@@ -500,7 +547,7 @@ export class Game {
     }
     n.moving = false;
     if (n.state === 'returning') {
-      Object.assign(n, { state: 'idle', flip: null, dir: 'down' });
+      Object.assign(n, { state: 'idle', flip: null, dir: 'down', idleAt: 0 });
       return;
     }
     // 손님 곁에 도착: 그새 자리를 옮겼으면 두 번까지 다시 따라간다
@@ -518,6 +565,8 @@ export class Game {
       this.#say(n, job.visit ? job.text : '맛있게 드세요!', job.visit ? 6000 : 2600);
     }
     if (!job.visit) this.#handOver(job, { x: n.x + (n.flip ? -28 : 28), y: n.y - 70 });
+    n.carry = false;
+    this.#npcMotion(job.visit ? 'guide' : 'serve');     // 음식은 내려놓는 동작, 불려 왔을 때는 손짓으로 안내
     n.state = 'serving';
     n.waitUntil = now + (job.visit ? 4200 : 1200);
   }
@@ -1004,6 +1053,7 @@ export class Game {
     const flip = e.danceUntil > now && !e.moving ? Math.floor(e.t * 5) % 2 === 0 : e.flip;
     const pose = { dir, anim, t: Math.max(0, t), flip, still: (now - (e.stoppedAt ?? 0)) / 1000 };
     if (anim === 'walk' && e.tipsy) pose.motion = { name: 'stagger' };
+    else if (anim === 'walk' && e.carry) pose.motion = { name: 'carry' };
     else if (anim === 'idle' && e.motion) pose.motion = { name: e.motion.name, t: (now - e.motion.start) / 1000, loop: e.motion.loop };
     // 알딸딸하면 서 있을 때 몸이 좌우로 흔들린다(취할수록 크게)
     const sway = anim === 'idle' && e.buzz >= BUZZ_TIPSY && e.motion?.name !== 'doze';

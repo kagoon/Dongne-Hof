@@ -3,7 +3,7 @@
 // 아직 그림이 없는 동작(진의 sleeve·hair·sigh·watch, 봄이의 flower 등)도 적어 둔다 → 그림만 추가하면 바로 나온다.
 
 /** 캐릭터 그림 id → 성격 */
-const WHO = { c32: 'jin', m1: 'jin', c39: 'ruby', c40: 'haru', c41: 'bomi' };
+const WHO = { c32: 'jin', m1: 'jin', c39: 'ruby', c40: 'haru', c41: 'bomi', c42: 'ian' };
 
 const TRAITS = {
   // 무뚝뚝하고 시크함: 절제된 반응, 자동 동작도 드물게
@@ -36,6 +36,14 @@ const TRAITS = {
     newcomer: ['laugh'], gift: ['heart'], praise: ['flower', 'heart'], love: ['heart'], offwork: ['laugh'], bye: ['heart'],
     words: [[/사랑해|좋아해|하트|♡|❤️|❤/, ['heart']], [/헤헤|히히|부끄|꺄|>_</, ['flower']]],
   },
+};
+
+// 세련되고 여유로움: 재킷 깃을 정리하고, 고마울 때는 윙크하며 손하트
+TRAITS.ian = {
+  auto: [20, 45],
+  idle30: ['lapel'], idle60: ['look', 'lapel'],
+  newcomer: ['lapel'], gift: ['heart'], praise: ['heart'], love: ['heart'], offwork: ['laugh'], bye: ['heart'],
+  words: [[/고마워|땡큐|하트|♡|❤️|❤|찡긋|윙크/, ['heart']]],
 };
 
 const PLAIN = { auto: [15, 40], idle30: ['look'], idle60: ['look'], newcomer: [], gift: [], praise: [], love: [], offwork: [], bye: [], words: [] };

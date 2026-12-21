@@ -1,0 +1,11 @@
+{"face":"right","sheets":[
+ ["stand.png",[["blink",4,0.45]]],
+ ["walk.png",[["walk",8]]],
+ ["bow.png",[["bow",8,1.5]]],
+ ["order.png",[["order",8,2.0]]],
+ ["guide.png",[["guide",8,1.8]]],
+ ["carry.png",[["carry",8,0.96]]],
+ ["serve.png",[["serve",4,1.6]]],
+ ["polish.png",[["polish",8,2.0]]],
+ ["wave.png",[["wave",8,1.5]]],
+ ["look.png",[["look",8]]]]}

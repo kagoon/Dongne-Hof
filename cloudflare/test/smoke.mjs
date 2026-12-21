@@ -188,9 +188,9 @@ await test('마스터: 인증, 주문서, 서빙, 퇴근 유예', async () => {
     assert.equal((await post('/api/enter', { nickname: '사칭', avatar: { sprite } })).code, 'INVALID_AVATAR', String(sprite));
   }
   const pic = await enter('그림손님'); // 기본 enter 는 파츠 아바타
-  const g2 = await post('/api/enter', { nickname: '그림손님', avatar: { sprite: 'c32', hair: 'ignored' } });
+  const g2 = await post('/api/enter', { nickname: '그림손님', avatar: { sprite: 'c39', hair: 'ignored' } });
   const G2 = await join(g2.token, 'hall');
-  assert.deepEqual(G2.snap.self.avatar, { sprite: 'c32' });
+  assert.deepEqual(G2.snap.self.avatar, { sprite: 'c39' });
   G2.ws.send(JSON.stringify({ op: 'prop', prop: 'beer' }));
   await sleep(150);
   assert.ok(G2.events.some((e) => e.type === 'error' && e.data.code === 'INVALID_AVATAR'), '그림 캐릭터는 소품 변경 불가');
@@ -253,11 +253,11 @@ await test('캐릭터는 가게 전체에서 한 명만: 선점, 별실 이동, 
   const pick = (sprite, nickname = '픽') => post('/api/enter', { nickname, avatar: { sprite } });
   await sleep(9000);   // 앞 시험에서 쓴 캐릭터가 풀리기를 기다린다
   // 여럿이 동시에 같은 캐릭터를 골라도 한 명만 받는다
-  const rush = await Promise.all(Array.from({ length: 12 }, (_, i) => pick('c32', 'r' + i)));
+  const rush = await Promise.all(Array.from({ length: 12 }, (_, i) => pick('c39', 'r' + i)));
   assert.equal(rush.filter((r) => r.token).length, 1, '동시에 골라도 한 명만');
   const a = rush.find((r) => r.token);
-  assert.equal((await pick('c32', '나중')).code, 'CHARACTER_TAKEN', '입장 전이라도 먼저 고른 사람이 잡는다');
-  assert.ok((await get('/api/status')).taken.includes('c32'));
+  assert.equal((await pick('c39', '나중')).code, 'CHARACTER_TAKEN', '입장 전이라도 먼저 고른 사람이 잡는다');
+  assert.ok((await get('/api/status')).taken.includes('c39'));
   const A = await join(a.token, 'hall');
   assert.ok(A.snap);
   // 별실로 옮겨도(새 연결 → 이전 연결 닫기) 계속 잡고 있다
@@ -265,17 +265,17 @@ await test('캐릭터는 가게 전체에서 한 명만: 선점, 별실 이동, 
   const R = await join(a.token, room.roomId, { invite: room.inviteCode });
   A.ws.close();
   await sleep(400);
-  assert.equal((await pick('c32')).code, 'CHARACTER_TAKEN', '별실에 있는 동안에도 홀에서 못 고른다');
+  assert.equal((await pick('c39')).code, 'CHARACTER_TAKEN', '별실에 있는 동안에도 홀에서 못 고른다');
   // 새로고침처럼 잠깐 끊겼다 돌아오는 동안에는 남이 못 가져간다
   R.ws.close();
   await sleep(1500);
-  assert.equal((await pick('c32')).code, 'CHARACTER_TAKEN', '나간 직후에는 유예');
+  assert.equal((await pick('c39')).code, 'CHARACTER_TAKEN', '나간 직후에는 유예');
   const back = await join(a.token, room.roomId, { invite: room.inviteCode });
   assert.ok(back.snap, '본인은 같은 캐릭터로 돌아올 수 있다');
   back.ws.close();
   await sleep(9000);
-  assert.ok(!(await get('/api/status')).taken.includes('c32'), '완전히 나가면 풀린다');
-  const b = await pick('c32', '다음');
+  assert.ok(!(await get('/api/status')).taken.includes('c39'), '완전히 나가면 풀린다');
+  const b = await pick('c39', '다음');
   assert.ok(b.token, '풀린 캐릭터는 다음 사람이 고른다');
 });
 
