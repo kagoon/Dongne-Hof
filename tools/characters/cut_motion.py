@@ -11,7 +11,7 @@ cid=sys.argv[1]; src=f'../sheets/{sys.argv[2] if len(sys.argv)>2 else cid}'   # 
 spec=json.load(open(f'{src}/motions.json')); COLS=4; STAND=208
 CELL=spec.get('anchor')      # [x, y]: 칸 안에서 발이 놓이는 점(예: 384×512 칸의 [192, 466]). 없으면 컷마다 발·머리를 찾아 맞춘다
 ANCHOR={'walk':'head','stagger':'hip'}     # 나머지는 발 중심
-DUR={'lapel':1.4,'bow':1.5,'order':2.0,'guide':1.8,'carry':0.96,'serve':1.6,'polish':2.0,'sleeve':1.4,'hair':1.4,'sigh':1.8,'watch':1.7,'wink':1.0,'flower':1.6,'heart':1.6,'wave':1.4,'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
+DUR={'sit':0.9,'seat':2.7,'lapel':1.4,'bow':1.5,'order':2.0,'guide':1.8,'carry':0.96,'serve':1.6,'polish':2.0,'sleeve':1.4,'hair':1.4,'sigh':1.8,'watch':1.7,'wink':1.0,'flower':1.6,'heart':1.6,'wave':1.4,'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
 
 def defringe(rgb,alpha,solid=250,rounds=8):
     """반투명한 가장자리 픽셀의 색을 안쪽(완전히 불투명한 곳)의 색으로 바꾼다.
@@ -99,8 +99,10 @@ def anchor(rgba,kind):
 motions={}; report=[]
 for fname,parts,*opt in spec['sheets']:
     cs=cells(f'{src}/{fname}', opt[0] if opt else None)
+    # 넷째 값 [x, y, 선 키]: 이 시트만 칸 기준점으로 자른다(앉기처럼 키가 달라지는 동작은 선 키를 알려 줘야 크기가 맞는다)
+    own=opt[1] if len(opt)>1 else None
     # 시트마다 그려진 크기가 조금씩 다르다 → 그 시트에서 똑바로 선 컷(가장 큰 키들)의 높이를 기준 키에 맞춘다
-    hs=sorted(c[0].shape[0] for c in cs if c is not None); s=STAND/float(np.median(hs[-4:]))
+    hs=sorted(c[0].shape[0] for c in cs if c is not None); s=STAND/float(own[2] if own else np.median(hs[-4:]))
     report.append((fname,len([c for c in cs if c is not None]),round(s,3)))
     i=0
     for name,n,*dur in parts:
@@ -109,7 +111,9 @@ for fname,parts,*opt in spec['sheets']:
         for c in cs[i:i+n]:
             assert c is not None, f'{fname}: {name} 칸이 비어 있어요'
             r=shrink(c[0],s)
-            if CELL:   # 칸마다 같은 기준점(발 위치)에 맞춰 그린 시트: 그 기준점을 그대로 쓴다 → 컷이 바뀌어도 몸이 튀지 않는다
+            if own:
+                fr.append((r, int(round((own[0]-c[1])*s)), int(round((own[1]-c[2])*s))))
+            elif CELL:   # 칸마다 같은 기준점(발 위치)에 맞춰 그린 시트: 그 기준점을 그대로 쓴다 → 컷이 바뀌어도 몸이 튀지 않는다
                 fr.append((r, int(round((CELL[0]-c[1])*s)), int(round((CELL[1]-c[2])*s))))
             else:
                 fr.append((r,anchor(r,ANCHOR.get(name,'foot')),None))

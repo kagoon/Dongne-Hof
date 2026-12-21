@@ -8,6 +8,29 @@ const HALL_SPOTS = [[-50, 2], [50, 2], [-30, 26], [30, 26], [-28, -22], [28, -22
 const ROOM_TABLE = [320, 300];
 const ROOM_SPOTS = [[-70, -24], [0, -24], [70, -24], [-70, 30], [0, 30], [70, 30]];
 const TABLE_H = 38;
+// 앉는 테이블: 낮은 나무 테이블 양옆에 스툴 하나씩. 앉는 그림이 없는 캐릭터는 앞뒤에 서서 낀다.
+const SIT_TABLES = new Set([1, 6]);
+const SIT_TOP = 58;                                    // 낮은 테이블 상판 높이
+const SIT_SPOTS = [[-65, 0, -1], [65, 0, 1], [-24, -24], [24, -24], [-24, 26], [24, 26]];   // 셋째 값: 스툴(-1 왼쪽, 1 오른쪽)
+// 가구 그림은 캐릭터와 같은 배율(0.5)로, 바닥 기준점을 맞춰 그린다
+const FURN_SCALE = 0.5, FURN_AX = 95.3, FURN_AY = 231.3;
+const FURN = {};
+if (typeof Image !== 'undefined') {
+  for (const name of ['table', 'stool-back', 'stool-front']) {
+    FURN[name] = new Image();
+    FURN[name].src = `assets/furniture/${name}.webp`;
+  }
+}
+function furniture(g, name, x, y, flip = false) {
+  const img = FURN[name];
+  if (!img?.complete || !img.naturalWidth) return false;
+  g.save();
+  g.translate(x, y);
+  g.scale(flip ? -FURN_SCALE : FURN_SCALE, FURN_SCALE);
+  g.drawImage(img, -FURN_AX, -FURN_AY);
+  g.restore();
+  return true;
+}
 
 const WOOD = '#5a3b26';
 const WOOD_DARK = '#3d2718';
@@ -25,7 +48,9 @@ export class Scene {
     this.exit = kind === 'HALL' ? { x: 10, y: 330, w: 70, h: 150 } : { x: 8, y: 196, w: 46, h: 118 };
     // 걸어서 통과할 수 없는 테이블 밑동(타원)과 그 둘레에 서는 자리
     this.tables = kind === 'HALL'
-      ? HALL_TABLES.map(([x, y], i) => ({ x, y, rx: 34, ry: 18, i, seats: HALL_SPOTS.map(([dx, dy]) => ({ x: x + dx, y: y + dy })) }))
+      ? HALL_TABLES.map(([x, y], i) => (SIT_TABLES.has(i)
+        ? { x, y, rx: 44, ry: 15, i, sit: true, top: SIT_TOP, seats: SIT_SPOTS.map(([dx, dy, side]) => ({ x: x + dx, y: y + dy, side: side ?? 0 })) }
+        : { x, y, rx: 34, ry: 18, i, seats: HALL_SPOTS.map(([dx, dy]) => ({ x: x + dx, y: y + dy })) }))
       : [{ x: ROOM_TABLE[0], y: ROOM_TABLE[1], rx: 100, ry: 20, i: 0, seats: ROOM_SPOTS.map(([dx, dy]) => ({ x: ROOM_TABLE[0] + dx, y: ROOM_TABLE[1] + dy })) }];
     this.counterZone = kind === 'HALL' ? { x: 250, y: 150, w: 700, h: 130 } : null;
     this.counterSpot = kind === 'HALL' ? { x: 600, y: 236 } : null;
@@ -60,8 +85,24 @@ export class Scene {
 
   /** 테이블 상판 그리기. 캐릭터와 함께 y 순서로 정렬해 부른다(t.y 가 정렬 기준). */
   drawTable(ctx, t) {
-    if (this.kind === 'HALL') standingTable(ctx, t.x, t.y, t.i);
+    if (t.sit) { if (!furniture(ctx, 'table', t.x, t.y)) standingTable(ctx, t.x, t.y, t.i); }
+    else if (this.kind === 'HALL') standingTable(ctx, t.x, t.y, t.i);
     else longTable(ctx, t.x, t.y);
+  }
+
+  /** 스툴 한 조각(part: 'back' 은 앉은 사람 뒤, 'front' 는 앞). 오른쪽 자리는 좌우를 뒤집는다. */
+  drawStool(ctx, seat, part) {
+    furniture(ctx, `stool-${part}`, seat.x, seat.y, seat.side > 0);
+  }
+
+  /** 이 자리가 스툴이면 그 자리(아니면 null) */
+  stoolAt(x, y) {
+    for (const t of this.tables) {
+      if (!t.sit) continue;
+      const s = t.seats.find((q) => q.side && Math.abs(q.x - x) < 3 && Math.abs(q.y - y) < 3);
+      if (s) return s;
+    }
+    return null;
   }
 
   /** 이 점이 들어 있는 테이블(없으면 null) */
@@ -72,7 +113,9 @@ export class Scene {
   /** 누른 곳이 테이블(밑동이나 떠 있는 상판)이면 그 테이블 */
   tableHit(x, y) {
     return this.tableAt(x, y)
-      ?? this.tables.find((t) => ((x - t.x) / (t.rx + 10)) ** 2 + ((y - (t.y - TABLE_H)) / (t.ry + 6)) ** 2 < 1) ?? null;
+      ?? this.tables.find((t) => ((x - t.x) / (t.rx + 10)) ** 2 + ((y - (t.y - (t.top ?? TABLE_H))) / (t.ry + 6)) ** 2 < 1)
+      // 스툴을 눌러도 그 테이블로 친다
+      ?? this.tables.find((t) => t.sit && t.seats.some((s) => s.side && Math.abs(x - s.x) < 20 && y > s.y - 36 && y < s.y + 8)) ?? null;
   }
 
   /**
@@ -291,7 +334,7 @@ function drawHall(g, s) {
   g.fillStyle = '#5a4526';
   for (let x = 280; x <= 920; x += 80) g.fillRect(x - 2, 272, 4, 18);
   // 테이블
-  HALL_TABLES.forEach(([x, y]) => tableShadow(g, x, y, 34));
+  HALL_TABLES.forEach(([x, y], i) => tableShadow(g, x, y, SIT_TABLES.has(i) ? 46 : 34));
   // 맥주 박스
   for (let i = 0; i < 3; i++) {
     g.fillStyle = i % 2 ? '#2f6f4f' : '#3a8060';

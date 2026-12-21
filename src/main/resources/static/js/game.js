@@ -11,6 +11,7 @@ const CHEERS_MS = 1600;
 const DISH_MS = 40_000;          // 서빙된 안주를 다 먹는 데 걸리는 시간(주인이 곁에 있는 동안만 흐른다)
 const DISH_KEEP_MS = 6 * 60_000; // 주인이 자리를 떠나 있어도 이 시간이 지나면 치운다
 const DISH_REACH = 120;          // 이 거리 안에 있어야 먹는다
+const SIT_MS = 900;               // 앉는(일어나는) 데 걸리는 시간
 const TABLE_TOP = 38;            // 상판 높이(scenes.js 의 TABLE_H 와 같다)
 const DRINKS = new Set(['생맥주', '맥주', '소주', '하이볼', '와인', '물']);
 const DRINK_MOTION = { 소주: 'sip', 물: 'sip' };   // 소주만 작은 잔으로, 나머지 술은 모두 맥주 마시는 동작('drink')
@@ -420,7 +421,7 @@ export class Game {
       const step = Math.min(30, (table.rx * 1.3) / 2);
       const slots = [0, -1, 1, -2, 2].map((k) => table.x + k * step);
       x = slots.find((sx) => !others.some((o) => Math.abs(o.x - sx) < step - 4)) ?? table.x;
-      y = table.y - TABLE_TOP - 4;
+      y = table.y - (table.top ?? TABLE_TOP) - 4;
     }
     this.dishes.push({
       ownerId: e.id, nickname: e.nickname, img, name, from, table, x, y,
@@ -728,7 +729,9 @@ export class Game {
   #freeSeat(table, me, x, y) {
     const taken = (s) => [...this.entities.values()].some((e) => e !== me && Math.hypot(e.tx - s.x, e.ty - s.y) < 16);
     const [minX, minY, maxX, maxY] = this.space.bounds;
+    const canSit = this.renderer.hasMotion(me.avatar, 'seat');
     const seats = table.seats
+      .filter((s) => canSit || !s.side)
       .filter((s) => s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY && !taken(s))
       .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
     if (seats.length) return seats[0];
@@ -823,7 +826,10 @@ export class Game {
       const dx = e.tx - e.x;
       const dy = e.ty - e.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > 1) {
+      if (dist > 1 && e.seat && (e.riseAt ??= performance.now()) + SIT_MS > performance.now()) {
+        e.moving = false;                          // 일어나는 동안은 제자리
+      } else if (dist > 1) {
+        e.seat = null; e.riseAt = null;
         const step = Math.min(dist, WALK_SPEED * dt);
         e.x += (dx / dist) * step;
         e.y += (dy / dist) * step;
@@ -839,6 +845,13 @@ export class Game {
       const t = performance.now();
       if (e.motion && e.motion.until <= t) e.motion = null;
       if (e.wasMoving && !e.moving) { e.stoppedAt = t; this.#arrived(e); }
+      // 스툴 자리에 멈춰 있고 앉는 그림이 있는 캐릭터는 앉는다(처음 보는 순간 이미 앉아 있던 사람은 앉은 채로)
+      if (!e.moving && !e.seat && dist <= 1) {
+        const stool = this.renderer.hasMotion(e.avatar, 'seat') ? this.scene?.stoolAt(e.x, e.y) : null;
+        if (stool) { e.seat = { stool, at: e.wasMoving ? t : -Infinity }; e.riseAt = null; e.flip = stool.side > 0; }
+      }
+      // 일어나다 말고 다시 그 자리를 고르면 도로 앉는다
+      if (e.seat && e.riseAt && dist <= 1) { e.riseAt = null; e.seat.at = t; }
       e.wasMoving = e.moving;
       // 취기는 시간이 지나면 조금씩 깬다. 알딸딸해지면 가끔 딸꾹질.
       if (e.buzz > 0 && t - e.buzzAt >= BUZZ_DECAY[0]) { e.buzzAt = t; this.#buzz(e, -BUZZ_DECAY[1]); }
@@ -947,6 +960,7 @@ export class Game {
       const near = me && Math.hypot(me.x - t.x, me.y - t.y) < 150;
       if (!hover && !near) continue;
       for (const seat of t.seats) {
+        if (seat.side) continue;                   // 스툴은 그림이 자리 표시다
         if (seat.x < minX || seat.x > maxX || seat.y < minY || seat.y > maxY) continue;
         let taken = false;
         for (const e of this.entities.values()) if (Math.hypot(e.tx - seat.x, e.ty - seat.y) < 18) { taken = true; break; }
@@ -1026,10 +1040,15 @@ export class Game {
     const tables = this.scene.tables.map((t) => ({ table: t, y: t.y }));
     // 접시는 놓인 테이블 상판 바로 다음에 그린다(날아오는 중에는 맨 위)
     const plates = this.dishes.map((d) => ({ plate: d, y: d.table && now - d.start >= DISH_ARRIVE_MS ? d.table.y + 0.5 : Infinity }));
-    const layered = [...front, ...tables, ...plates].sort((a, b) => a.y - b.y);
+    // 스툴: 뒤 조각 → 앉은 사람 → 앞 조각 → 테이블 순서(같은 y 에서 이 차례가 되게 조금씩 앞당겨 둔다)
+    const stools = this.scene.tables.filter((t) => t.sit).flatMap((t) => t.seats.filter((q) => q.side).flatMap((q) => [
+      { stool: q, part: 'back', y: t.y - 0.3 }, { stool: q, part: 'front', y: t.y - 0.1 }]));
+    const order = (o) => (o.seat && !o.moving ? o.y - 0.2 : o.y);
+    const layered = [...front, ...stools, ...tables, ...plates].sort((a, b) => order(a) - order(b));
     this.scene.drawForeground(ctx);
     layered.forEach((o) => {
       if (o.table) this.scene.drawTable(ctx, o.table);
+      else if (o.stool) this.scene.drawStool(ctx, o.stool, o.part);
       else if (o.plate) this.#drawDishOnTable(o.plate, now);
       else this.#drawEntity(o, now);
     });
@@ -1089,7 +1108,17 @@ export class Game {
     // 통짜 그림은 건배 동작을 시작 시점부터의 시간으로 재생한다
     const t = anim === 'cheers' && e.avatar.sprite ? (now - (e.cheersUntil - CHEERS_MS)) / 1000 : e.t;
     const flip = e.danceUntil > now && !e.moving ? Math.floor(e.t * 5) % 2 === 0 : e.flip;
-    const pose = { dir, anim, t: Math.max(0, t), flip, still: (now - (e.stoppedAt ?? 0)) / 1000 };
+    let pose = { dir, anim, t: Math.max(0, t), flip, still: (now - (e.stoppedAt ?? 0)) / 1000 };
+    if (e.seat && !e.moving) {
+      // 앉기 → 앉아 숨쉬기 → (떠날 때) 앉기를 거꾸로. 앉은 동안에는 서서 하는 동작을 쓰지 않는다.
+      const sat = (now - e.seat.at) / 1000, rise = e.riseAt ? (now - e.riseAt) / 1000 : null;
+      const motion = rise != null ? { name: 'sit', t: Math.max(0, SIT_MS / 1000 - rise), loop: false }
+        : sat < SIT_MS / 1000 ? { name: 'sit', t: sat, loop: false }
+        : { name: 'seat', t: e.t, loop: true };
+      pose = { dir: 'down', anim: 'idle', t: e.t, flip: e.seat.stool.side > 0, motion };
+      this.renderer.draw(this.ctx, e.avatar, e.x, e.y, pose);
+      return;
+    }
     if (anim === 'walk' && e.tipsy) pose.motion = { name: 'stagger' };
     else if (anim === 'walk' && e.carry) pose.motion = { name: 'carry' };
     else if (anim === 'idle' && e.motion) pose.motion = { name: e.motion.name, t: (now - e.motion.start) / 1000, loop: e.motion.loop };
@@ -1117,7 +1146,7 @@ export class Game {
     const w = ctx.measureText(label).width + 10 * ts;
     ctx.fillStyle = isMe ? 'rgba(255,190,90,0.92)' : e.role === 'NPC' ? 'rgba(150,200,170,0.92)' : 'rgba(20,12,20,0.7)';
     // 이름표는 머리 위(발밑에 두면 테이블 다리·접시와 겹친다)
-    const head = e.y - this.renderer.height(e.avatar);
+    const head = e.y - this.renderer.height(e.avatar) + (e.seat && !e.moving ? 11 : 0);   // 앉으면 머리가 낮아진다
     const tagTop = head - 6 - 16 * ts;
     ctx.beginPath(); ctx.roundRect(e.x - w / 2, tagTop, w, 16 * ts, 8 * ts); ctx.fill();
     ctx.fillStyle = isMe || e.role === 'NPC' ? '#2a1408' : '#fff4e2';
