@@ -154,8 +154,9 @@ export class CharacterSource {
       const k = set.meta.scale;
       ctx.save();
       ctx.scale(k, k);
-      if (lookLeft !== artLeft) ctx.drawImage(set.flipped, set.image.width - mf.x - mf.w, mf.y, mf.w, mf.h, -(mf.w - mf.ax), -mf.h + 3, mf.w, mf.h);
-      else ctx.drawImage(set.image, mf.x, mf.y, mf.w, mf.h, -mf.ax, -mf.h + 3, mf.w, mf.h);
+      const top = -(mf.ay ?? mf.h) + 3;      // ay: 발 기준선까지의 높이(칸 기준점으로 자른 그림)
+      if (lookLeft !== artLeft) ctx.drawImage(set.flipped, set.image.width - mf.x - mf.w, mf.y, mf.w, mf.h, -(mf.w - mf.ax), top, mf.w, mf.h);
+      else ctx.drawImage(set.image, mf.x, mf.y, mf.w, mf.h, -mf.ax, top, mf.w, mf.h);
       ctx.restore();
       return true;
     }

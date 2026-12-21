@@ -38,6 +38,24 @@ const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
 const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
 const NPC_HOME = { x: 600, y: 240 };   // 알바의 제자리(카운터 안)
 const NPC_SPEED = 150;
+// 알바의 홀 순회: 주문이 없으면 가끔 테이블을 돌며 한마디 건넨다.
+// 모든 화면에서 같은 때 같은 테이블로 가도록, 시각(40초 단위)에서 정한다.
+const ROUND_MS = 40_000;
+const ROUND_CHANCE = 0.65;
+const SMALL_TALK = [
+  '더 필요한 거 없으세요?',
+  '안주 맛은 괜찮으세요?',
+  '오늘 하루도 고생 많으셨어요.',
+  '천천히 드세요, 자리는 넉넉해요.',
+  '물 한 잔 가져다 드릴까요?',
+  '오늘은 오뎅탕이 유난히 잘 나가요.',
+  '빈 접시는 제가 치워 드릴게요.',
+  '추우시면 말씀하세요, 난로 켜 드릴게요.',
+  '건배 소리가 여기까지 들리던데요? 🍻',
+  '다음 잔은 뭘로 하시겠어요?',
+  '처음 오셨죠? 편하게 계세요.',
+  '저희 계란말이가 은근히 인기예요.',
+];
 const COUNTER_ENDS = [212, 988];       // 카운터 양 끝 바깥(알바가 홀로 나오는 길)
 const COUNTER_LINE_Y = 278;
 const BOTTOM_BAR = 66;           // 화면 아래 채팅 바 높이(px). 장면이 그 밑에 깔리지 않게 비워 둔다      // 이보다 위(y 작음)는 카운터 앞판 뒤에 그린다
@@ -55,7 +73,7 @@ export class Game {
     this.particles = [];
     this.counter = { mode: 'ALBA', name: '알바' };
     this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', ...NPC_HOME });
-    Object.assign(this.npc, { state: 'idle', jobs: [], route: [], waitUntil: 0, retries: 0, byeUntil: 0, carry: false, idleAt: 0 });
+    Object.assign(this.npc, { state: 'idle', jobs: [], route: [], waitUntil: 0, retries: 0, byeUntil: 0, carry: false, idleAt: 0, roundSlot: 0 });
     this.dishImages = new Map();
     this.dishes = [];              // 테이블 위에 놓인 안주·술
     this.hoverTable = null;
@@ -471,9 +489,27 @@ export class Game {
     return [...pts, ...this.scene.route(from, dest)];
   }
 
+  /** 순회 나갈 때가 됐으면 갈 테이블과 건넬 말을 정해 일감으로 넣는다 */
+  #npcRound() {
+    const n = this.npc;
+    const slot = Math.floor(Date.now() / ROUND_MS);
+    if (slot === n.roundSlot) return false;
+    n.roundSlot = slot;
+    // 구간이 시작된 직후에만 출발한다(중간에 들어온 화면이 혼자 늦게 출발하지 않게)
+    if (Date.now() % ROUND_MS > 4000 || chance('round' + slot) > ROUND_CHANCE) return false;
+    const tables = this.scene.tables;
+    const busy = tables.filter((t) => [...this.entities.values()].some((e) => e.role !== 'MASTER' && Math.hypot(e.tx - t.x, e.ty - t.y) <= TABLE_REACH));
+    const pick = Math.floor(chance('table' + slot) * 1000);
+    const table = busy.length ? busy[pick % busy.length] : tables[pick % tables.length];
+    if (!table) return false;
+    const text = busy.length ? SMALL_TALK[Math.floor(chance('talk' + slot) * SMALL_TALK.length)] : '';
+    n.jobs.push({ visit: true, spot: { x: table.x, y: table.y + 8 }, text });
+    return true;
+  }
+
   #npcDepart() {
     const n = this.npc;
-    const gone = (job) => !this.entities.get(job.visit ? job.forId : job.d.forId);
+    const gone = (job) => !job.spot && !this.entities.get(job.visit ? job.forId : job.d.forId);
     while (n.jobs.length && gone(n.jobs[0])) {      // 그새 나간 손님
       const job = n.jobs.shift();
       if (!job.visit) this.#handOver(job, null);
@@ -487,7 +523,7 @@ export class Game {
     n.carry = !n.jobs[0].visit;                 // 음식을 나를 때는 쟁반을 들고 걷는다
     const go = () => {
       n.state = 'going';
-      n.route = this.#npcRouteTo(this.entities.get(n.jobs[0].visit ? n.jobs[0].forId : n.jobs[0].d.forId));
+      n.route = this.#npcRouteTo(n.jobs[0].spot ?? this.entities.get(n.jobs[0].visit ? n.jobs[0].forId : n.jobs[0].d.forId));
     };
     // 카운터에서 출발할 때는 먼저 수첩에 주문을 받아 적는다
     if (n.state === 'idle' && this.space.type === 'HALL' && n.carry && this.#npcMotion('order')) {
@@ -517,6 +553,7 @@ export class Game {
     if (n.motion && n.motion.until <= now) n.motion = null;
     if (n.state === 'idle') {
       if (n.jobs.length) return this.#npcDepart();
+      if (this.space.type === 'HALL' && this.#npcRound()) return this.#npcDepart();
       // 주문이 없을 때: 잔을 닦거나 두리번거린다
       if (!n.idleAt) n.idleAt = now + 5000 + Math.random() * 6000;
       else if (now >= n.idleAt && !n.motion) {
@@ -552,7 +589,7 @@ export class Game {
     }
     // 손님 곁에 도착: 그새 자리를 옮겼으면 두 번까지 다시 따라간다
     const job = n.jobs[0];
-    const e = job && this.entities.get(job.visit ? job.forId : job.d.forId);
+    const e = job && (job.spot ?? this.entities.get(job.visit ? job.forId : job.d.forId));
     if (e && Math.hypot(e.x - n.x, e.y - n.y) > 100 && n.retries < 2) {
       n.retries++;
       n.route = this.#npcRouteTo(e);
@@ -562,13 +599,14 @@ export class Game {
     if (e) {
       n.flip = e.x < n.x;
       n.dir = n.flip ? 'left' : 'right';
-      this.#say(n, job.visit ? job.text : '맛있게 드세요!', job.visit ? 6000 : 2600);
+      if (!job.spot || job.text) this.#say(n, job.visit ? job.text : '맛있게 드세요!', job.visit ? (job.spot ? 3800 : 6000) : 2600);
     }
     if (!job.visit) this.#handOver(job, { x: n.x + (n.flip ? -28 : 28), y: n.y - 70 });
     n.carry = false;
-    this.#npcMotion(job.visit ? 'guide' : 'serve');     // 음식은 내려놓는 동작, 불려 왔을 때는 손짓으로 안내
+    // 음식은 내려놓는 동작, 불려 왔을 때는 손짓, 순회 중 빈 테이블에서는 행주질
+    this.#npcMotion(!job.visit ? 'serve' : job.spot && !job.text ? 'polish' : 'guide');
     n.state = 'serving';
-    n.waitUntil = now + (job.visit ? 4200 : 1200);
+    n.waitUntil = now + (!job.visit ? 1600 : job.spot ? 3600 : 4200);
   }
 
   #spark(x, y, color) {

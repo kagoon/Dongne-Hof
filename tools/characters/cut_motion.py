@@ -9,6 +9,7 @@ import cv2, numpy as np, json, sys, os
 from PIL import Image
 cid=sys.argv[1]; src=f'../sheets/{sys.argv[2] if len(sys.argv)>2 else cid}'   # 둘째 인자: 다른 캐릭터의 시트를 빌려 쓸 때
 spec=json.load(open(f'{src}/motions.json')); COLS=4; STAND=208
+CELL=spec.get('anchor')      # [x, y]: 칸 안에서 발이 놓이는 점(예: 384×512 칸의 [192, 466]). 없으면 컷마다 발·머리를 찾아 맞춘다
 ANCHOR={'walk':'head','stagger':'hip'}     # 나머지는 발 중심
 DUR={'lapel':1.4,'bow':1.5,'order':2.0,'guide':1.8,'carry':0.96,'serve':1.6,'polish':2.0,'sleeve':1.4,'hair':1.4,'sigh':1.8,'watch':1.7,'wink':1.0,'flower':1.6,'heart':1.6,'wave':1.4,'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
 
@@ -78,7 +79,7 @@ def cells(path, rows=None):
                 rgb=cv2.cvtColor(flat[y0:y1,x0:x1],cv2.COLOR_BGR2RGB)
                 # 흰 바탕 그림: 가장자리 2px 은 배경과 섞여 있으므로 한 겹 벗기고 부드럽게
                 a=cv2.GaussianBlur(cv2.erode(m[y0:y1,x0:x1],np.ones((5,5),np.uint8))*255,(0,0),0.8)
-            out.append(np.dstack([rgb if has_alpha else defringe(rgb,a),a]))
+            out.append((np.dstack([rgb if has_alpha else defringe(rgb,a),a]), x0-c*cw, y0-r*ch))   # 그림, 칸 안에서의 위치
     return out
 
 def shrink(rgba,s):
@@ -99,7 +100,7 @@ motions={}; report=[]
 for fname,parts,*opt in spec['sheets']:
     cs=cells(f'{src}/{fname}', opt[0] if opt else None)
     # 시트마다 그려진 크기가 조금씩 다르다 → 그 시트에서 똑바로 선 컷(가장 큰 키들)의 높이를 기준 키에 맞춘다
-    hs=sorted(c.shape[0] for c in cs if c is not None); s=STAND/float(np.median(hs[-4:]))
+    hs=sorted(c[0].shape[0] for c in cs if c is not None); s=STAND/float(np.median(hs[-4:]))
     report.append((fname,len([c for c in cs if c is not None]),round(s,3)))
     i=0
     for name,n,*dur in parts:
@@ -107,17 +108,23 @@ for fname,parts,*opt in spec['sheets']:
         fr=[]
         for c in cs[i:i+n]:
             assert c is not None, f'{fname}: {name} 칸이 비어 있어요'
-            r=shrink(c,s); fr.append((r,anchor(r,ANCHOR.get(name,'foot'))))
+            r=shrink(c[0],s)
+            if CELL:   # 칸마다 같은 기준점(발 위치)에 맞춰 그린 시트: 그 기준점을 그대로 쓴다 → 컷이 바뀌어도 몸이 튀지 않는다
+                fr.append((r, int(round((CELL[0]-c[1])*s)), int(round((CELL[1]-c[2])*s))))
+            else:
+                fr.append((r,anchor(r,ANCHOR.get(name,'foot')),None))
         motions[name]=fr; i+=n
 
 # 아틀라스
 W=1024; x=y=rowh=0; pad=2; meta={}; place=[]
 for name,fr in motions.items():
     meta[name]={'dur':DUR[name],'frames':[]}
-    for r,ax in fr:
+    for r,ax,ay in fr:
         h,w=r.shape[:2]
         if x+w+pad>W: x=0; y+=rowh+pad; rowh=0
-        meta[name]['frames'].append({'x':x,'y':y,'w':w,'h':h,'ax':ax}); place.append((r,x,y)); x+=w+pad; rowh=max(rowh,h)
+        f={'x':x,'y':y,'w':w,'h':h,'ax':ax}
+        if ay is not None: f['ay']=ay          # 발 기준선까지의 높이(없으면 그림 맨 아래가 발)
+        meta[name]['frames'].append(f); place.append((r,x,y)); x+=w+pad; rowh=max(rowh,h)
 atlas=Image.new('RGBA',(W,y+rowh),(0,0,0,0))
 for r,px,py in place: atlas.paste(Image.fromarray(r,'RGBA'),(px,py))
 import hashlib, glob
@@ -131,7 +138,7 @@ stand=motions.get('blink') or motions.get('breathe')      # 숨쉬기 그림이 
 Image.fromarray(stand[0][0],'RGBA').save(f'cut_{cid}.png')
 walk=json.load(open('walk.json'))
 if 'walk' in motions:
-    for j,(r,_) in enumerate(motions['walk']): Image.fromarray(r,'RGBA').save(f'cut_{cid}_w{j}.png')
+    for j,fr1 in enumerate(motions['walk']): Image.fromarray(fr1[0],'RGBA').save(f'cut_{cid}_w{j}.png')
     walk[cid]={'face':spec['face'],'n':len(motions['walk']),'standFace':spec['face']}
 else: walk.pop(cid,None)      # 걷기 그림이 없으면 서 있는 그림을 통통 튀겨서 걷는다
 json.dump(walk,open('walk.json','w'))
