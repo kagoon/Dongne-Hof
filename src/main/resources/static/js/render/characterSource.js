@@ -117,11 +117,9 @@ export class CharacterSource {
         if (f) return f;
       }
     }
-    // 대기
+    // 대기: 멈춘 지 3초까지는 똑바로 선 그림, 그 뒤로 숨쉬기(가끔 눈 깜빡임). 두리번·버릇은 game.js 가 때맞춰 시킨다.
+    if (pose.still != null && pose.still < 3) return m.breathe?.frames[0] ?? m.blink?.frames[0] ?? null;
     const u = pose.t % IDLE_PERIOD;
-    if (u >= 12.5 && u < 14.5) return at('look', u - 12.5, false) ?? at('breathe', pose.t);
-    if (m.primp && u >= 6.5 && u < 6.5 + m.primp.dur) return at('primp', u - 6.5, false);   // 머리 매만지기 같은 그 캐릭터만의 버릇
-    if (m.fold && u >= 15 && u < 15 + Math.min(1.9, m.fold.dur)) return at('fold', u - 15, false);   // 팔짱
     if ((u >= 4 && u < 4.45) || (u >= 9 && u < 9.45)) return at('blink', (u >= 9 ? u - 9 : u - 4), false) ?? at('breathe', pose.t);
     return at('breathe', pose.t);
   }

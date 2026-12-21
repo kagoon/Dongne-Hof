@@ -10,7 +10,7 @@ from PIL import Image
 cid=sys.argv[1]; src=f'../sheets/{sys.argv[2] if len(sys.argv)>2 else cid}'   # 둘째 인자: 다른 캐릭터의 시트를 빌려 쓸 때
 spec=json.load(open(f'{src}/motions.json')); COLS=4; STAND=208
 ANCHOR={'walk':'head','stagger':'hip'}     # 나머지는 발 중심
-DUR={'wave':1.4,'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
+DUR={'heart':1.6,'wave':1.4,'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
 
 def defringe(rgb,alpha,solid=250,rounds=8):
     """반투명한 가장자리 픽셀의 색을 안쪽(완전히 불투명한 곳)의 색으로 바꾼다.
@@ -23,7 +23,7 @@ def defringe(rgb,alpha,solid=250,rounds=8):
     out=rgb.copy(); edge=(alpha<solid)&(known>0); out[edge]=np.clip(col[edge],0,255).astype(np.uint8)
     return out
 
-def cells(path):
+def cells(path, rows=None):
     """칸마다 캐릭터 덩어리를 찾아 RGBA 로 돌려준다."""
     img=cv2.imread(path, cv2.IMREAD_UNCHANGED)
     has_alpha=img.shape[2]==4 and (img[...,3]<10).mean()>0.3      # 배경이 실제로 투명한 그림
@@ -52,7 +52,7 @@ def cells(path):
         fg=(~np.isin(lab,list(border))).astype(np.uint8)
         fg=cv2.morphologyEx(fg,cv2.MORPH_OPEN,np.ones((3,3),np.uint8)); alpha=None
     k,labels,stats,cent=cv2.connectedComponentsWithStats(fg,connectivity=8)
-    rows=round(H/(W/COLS*4/3)); cw,ch=W/COLS,H/rows
+    rows=rows or round(H/(W/COLS*4/3)); cw,ch=W/COLS,H/rows      # 칸 비율이 3:4 가 아닌 시트는 motions.json 에 줄 수를 적는다
     out=[]
     for r in range(rows):
         for c in range(COLS):
@@ -96,8 +96,8 @@ def anchor(rgba,kind):
     cols=band.sum(axis=0); return int(round((cols*np.arange(len(cols))).sum()/max(1,cols.sum())))
 
 motions={}; report=[]
-for fname,parts in spec['sheets']:
-    cs=cells(f'{src}/{fname}')
+for fname,parts,*opt in spec['sheets']:
+    cs=cells(f'{src}/{fname}', opt[0] if opt else None)
     # 시트마다 그려진 크기가 조금씩 다르다 → 그 시트에서 똑바로 선 컷(가장 큰 키들)의 높이를 기준 키에 맞춘다
     hs=sorted(c.shape[0] for c in cs if c is not None); s=STAND/float(np.median(hs[-4:]))
     report.append((fname,len([c for c in cs if c is not None]),round(s,3)))

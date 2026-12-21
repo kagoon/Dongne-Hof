@@ -3,6 +3,7 @@ import { dirFromDelta } from './render/avatarRenderer.js';
 import { Scene } from './render/scenes.js';
 import { ALBA_AVATAR } from './catalog.js';
 import { clink, pop } from './sound.js';
+import { WORDS, chance, traitsOf } from './personality.js';
 
 const WALK_SPEED = 170;          // 월드 단위/초
 const BUBBLE_MS = 4500;
@@ -11,20 +12,28 @@ const DISH_MS = 40_000;          // 서빙된 안주를 다 먹는 데 걸리는
 const DISH_KEEP_MS = 6 * 60_000; // 주인이 자리를 떠나 있어도 이 시간이 지나면 치운다
 const DISH_REACH = 120;          // 이 거리 안에 있어야 먹는다
 const TABLE_TOP = 38;            // 상판 높이(scenes.js 의 TABLE_H 와 같다)
-const DRINKS = new Set(['생맥주', '맥주', '소주', '하이볼', '와인']);
-const DRINK_MOTION = { 소주: 'sip' };   // 소주만 작은 잔으로, 나머지 술은 모두 맥주 마시는 동작('drink')
+const DRINKS = new Set(['생맥주', '맥주', '소주', '하이볼', '와인', '물']);
+const DRINK_MOTION = { 소주: 'sip', 물: 'sip' };   // 소주만 작은 잔으로, 나머지 술은 모두 맥주 마시는 동작('drink')
 const TABLE_REACH = 115;         // 테이블 중심에서 이 거리 안에 서 있으면 그 테이블 사람
-// 취기: 실제로 마신 만큼 오르고(한 모금마다), 시간이 지나거나 안주를 먹으면 내려간다.
-//   한 잔은 12모금쯤 → 혼자 소주 한 병(24)이나 맥주 두 잔(24)이면 취한다. 여럿이 나눠 마시면 그만큼 덜 취한다.
-const BUZZ = { 소주: 2 };         // 한 모금에 오르는 취기(나머지 술은 1)
-const BUZZ_ON = 16;              // 이 이상이면 취해서 비틀거리며 걷고 딸꾹질을 한다
-const BUZZ_OFF = 8;              // 이 아래로 내려가면 깬다
-const BUZZ_MAX = 40;
-const BUZZ_DECAY_MS = 20_000;    // 이 시간마다 1씩 깬다
-const BUZZ_SNACK = 1;            // 안주 한 입에 깨는 양
-const HICCUP_MS = [9000, 16000]; // 취했을 때 딸꾹질 간격
+// 취기(0~100): 실제로 마신 만큼 오르고, 안주·물·시간으로 내려간다.
+//   주문 하나는 12모금쯤이다. 맥주 한 잔 +10, 소주 한 잔 +15(한 병은 일곱 잔), 안주 한 입 -5, 물 한 잔 -10, 30초마다 -2.
+const SIPS = 12;
+const BUZZ = { 생맥주: 10 / SIPS, 맥주: 10 / SIPS, 하이볼: 10 / SIPS, 와인: 12 / SIPS, 소주: (15 * 7) / SIPS, 물: -10 / SIPS };
+const BUZZ_SNACK = 5;            // 안주 한 입에 깨는 양
+const BUZZ_DECAY = [30_000, 2];  // 이 시간마다 이만큼 깬다
+const BUZZ_MERRY = 20;           // 기분 좋음: 웃음이 늘어난다
+const BUZZ_TIPSY = 40;           // 알딸딸: 서 있을 때 몸이 흔들리고 딸꾹질
+const BUZZ_DRUNK = 60;           // 취함: 비틀거리며 걷는다
+const BUZZ_HEAVY = 80;           // 많이 취함: 가끔 존다
+const BUZZ_OUT = 90;             // 만취: 멈추면 존다
+const HICCUP_MS = [9000, 16000]; // 알딸딸 이상일 때 딸꾹질 간격
+// 동작 우선순위(작을수록 먼저): 이동 1 > 먹고 마시기 2 > 상호작용 3 > 채팅 반응 4 > 캐릭터 버릇 5 > 졸기 6 > 두리번 7 > 숨쉬기 8
+const PRI = { direct: 2, social: 3, chat: 4, habit: 5, doze: 6, look: 7 };
+const SAME_MOTION_MS = 5000;     // 같은 동작을 연달아 하지 않는다
+const CHAT_MOTION_MS = 3000;     // 채팅으로 나오는 동작 사이의 간격
+const NEAR = 320;                // 남에게 저절로 반응하는 거리
+const MOTION_MS = { laugh: 1500, wave: 1400, heart: 1600, primp: 1800, fold: 2600, look: 2000, blink: 600, wink: 900, sigh: 1800, hair: 1800, sleeve: 2000, watch: 2200, flower: 1800 };
 const DOZE_AFTER_MS = 180_000;   // 이만큼 가만히 있으면 존다
-const LAUGH_RE = /[ㅋㅎ]{3,}|하하|ㅋㅋ$/;
 const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
 const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
 const NPC_HOME = { x: 600, y: 240 };   // 알바의 제자리(카운터 안)
@@ -87,6 +96,7 @@ export class Game {
       case 'player.join':
         this.entities.set(d.id, this.#makeEntity(d));
         this.hooks.onPresence?.('join', d.id, d.nickname);
+        this.#newcomer(this.entities.get(d.id));
         this.hooks.onRoster?.(this.#guestCount());
         return;
       case 'player.leave':
@@ -108,7 +118,7 @@ export class Game {
         if (e) {
           this.#active(e);
           this.#say(e, d.text);
-          if (LAUGH_RE.test(d.text)) this.#motion(e, 'laugh', 1500);
+          this.#chatReactions(e, d.text);
         }
         this.hooks.onChatLog?.(d.nickname, d.text);
         return;
@@ -181,28 +191,98 @@ export class Game {
       dir: 'down', moving: false, t: Math.random() * 10,
       bubble: null, emote: null, cheersUntil: 0, danceUntil: 0, flip: null, path: null,
       motion: null, lastActive: performance.now(), buzz: 0, tipsy: false, buzzAt: performance.now(), hiccupAt: 0,
+      autoAt: 0, stoppedAt: performance.now(), lastMotion: null, chatMotionAt: 0, wasMoving: false,
     };
   }
 
-  /** 취기 올리고 내리기. 문턱을 넘으면 취하고, 충분히 내려가면 깬다. */
+  /** 취기 올리고 내리기(0~100). 취하는 선을 넘는 순간 표시한다. */
   #buzz(e, delta) {
-    e.buzz = Math.max(0, Math.min(BUZZ_MAX, e.buzz + delta));
-    if (!e.tipsy && e.buzz >= BUZZ_ON) {
-      e.tipsy = true;
+    const before = e.buzz;
+    e.buzz = Math.max(0, Math.min(100, e.buzz + delta));
+    e.tipsy = e.buzz >= BUZZ_DRUNK;
+    if (before < BUZZ_DRUNK && e.tipsy) {
       e.hiccupAt = performance.now() + 1500;
       e.emote = { text: '🥴', from: performance.now(), until: performance.now() + 2200 };
-    } else if (e.tipsy && e.buzz < BUZZ_OFF) {
-      e.tipsy = false;
     }
   }
 
-  /** 그려 둔 동작(웃기·마시기·졸기) 재생. 모션 그림이 없는 캐릭터는 무시된다. */
-  #motion(e, name, ms, loop = false) {
-    e.motion = { name, start: performance.now(), until: performance.now() + ms, loop };
+  /**
+   * 그려 둔 동작 재생. 그 그림이 없는 캐릭터는 아무 일도 없다.
+   * 우선순위가 더 높은 동작이 재생 중이면 끼어들지 않고, 버릇·채팅 반응은 같은 동작을 연달아 하지 않는다.
+   */
+  #motion(e, name, ms, loop = false, pri = PRI.chat) {
+    const now = performance.now();
+    if (e.motion && e.motion.until > now && e.motion.pri < pri) return false;
+    if (pri >= PRI.chat && e.lastMotion?.name === name && now - e.lastMotion.at < SAME_MOTION_MS) return false;
+    e.motion = { name, start: now, until: now + ms, loop, pri };
+    e.lastMotion = { name, at: now };
+    return true;
+  }
+
+  /** 목록에서 이 캐릭터에게 그림이 있는 첫 동작을 재생한다 */
+  #react(e, names, pri) {
+    if (!e || e.moving || !names) return false;
+    const name = (Array.isArray(names) ? names : [names]).find((n) => this.renderer.hasMotion(e.avatar, n));
+    return name ? this.#motion(e, name, MOTION_MS[name] ?? 1600, false, pri) : false;
+  }
+
+  /** 채팅에 반응: 말한 사람은 낱말에 맞는 동작을, 주변 사람은 칭찬·인사에 답한다 */
+  #chatReactions(e, text) {
+    const now = performance.now();
+    const tr = traitsOf(e.avatar);
+    if (WORDS.toast.test(text)) e.cheersUntil = now + CHEERS_MS;      // "짠", "건배", "위하여" → 잔을 든다
+    if (now - e.chatMotionAt >= CHAT_MOTION_MS) {
+      const own = tr.words.find(([re]) => re.test(text))?.[1]
+        ?? (WORDS.love.test(text) ? tr.love : WORDS.offwork.test(text) ? tr.offwork : WORDS.bye.test(text) ? tr.bye : null);
+      const done = (own && this.#react(e, own, PRI.chat)) || (WORDS.laugh.test(text) && this.#react(e, 'laugh', PRI.chat));
+      if (done) e.chatMotionAt = now;
+    }
+    for (const o of this.entities.values()) {
+      if (o === e || Math.hypot(o.x - e.x, o.y - e.y) > NEAR || now - o.chatMotionAt < CHAT_MOTION_MS) continue;
+      const ot = traitsOf(o.avatar);
+      // 칭찬은 상대 이름을 불렀을 때만 그 사람이 받는다
+      if (WORDS.praise.test(text) && o.nickname && text.includes(o.nickname)) {
+        if (this.#react(o, ot.praise, PRI.chat)) o.chatMotionAt = now;
+      } else if (ot.greetBack && WORDS.greet.test(text) && chance(o.id + text + e.id) < 0.5) {
+        if (this.#react(o, ot.greetBack, PRI.chat)) o.chatMotionAt = now;
+      }
+    }
+  }
+
+  /** 새 손님이 근처로 들어오면 캐릭터마다 다르게 맞이한다(대부분은, 잠깐 뜸을 들였다가) */
+  #newcomer(n) {
+    if (!n) return;
+    for (const o of this.entities.values()) {
+      if (o === n || Math.hypot(o.x - n.x, o.y - n.y) > NEAR || chance(o.id + n.id) > 0.7) continue;
+      setTimeout(() => {
+        if (!this.entities.has(o.id) || !this.entities.has(n.id)) return;
+        if (this.#react(o, traitsOf(o.avatar).newcomer, PRI.social) && Math.abs(n.x - o.x) > 8) o.flip = n.x < o.x;
+      }, 500 + chance(n.id + o.id) * 1200);
+    }
+  }
+
+  /** 누가 걸어와 곁에 멈췄을 때(가까이 다가옴) */
+  #arrived(e) {
+    for (const o of this.entities.values()) {
+      const tr = traitsOf(o.avatar);
+      if (o === e || !tr.approach || Math.hypot(o.x - e.x, o.y - e.y) > 110) continue;
+      if (chance(o.id + e.id + Math.round(e.x) + Math.round(e.y)) < 0.35) this.#react(o, tr.approach, PRI.habit);
+    }
+  }
+
+  /** 가만히 있을 때 저절로 나오는 동작: 오래 있을수록 그 캐릭터의 버릇이, 취기에 따라 웃음·졸음이 섞인다 */
+  #autoIdle(e, idleMs) {
+    const tr = traitsOf(e.avatar);
+    if (e.buzz >= BUZZ_HEAVY && Math.random() < 0.5) return this.#motion(e, 'doze', 6000, true, PRI.doze);
+    if (e.buzz >= BUZZ_MERRY && e.buzz < BUZZ_TIPSY && Math.random() < 0.3) return this.#react(e, 'laugh', PRI.habit);
+    if (idleMs >= 60_000) return this.#react(e, tr.idle60, PRI.habit);
+    if (idleMs >= 30_000) return this.#react(e, tr.idle30, PRI.habit);
+    return this.#react(e, 'look', PRI.look);
   }
 
   #active(e) {
     e.lastActive = performance.now();
+    e.stoppedAt = e.lastActive;                       // 만취해서 졸다가도 뭔가 하면 잠깐은 깨어 있다
     if (e.motion?.name === 'doze') e.motion = null;   // 뭔가 하면 잠에서 깬다
   }
 
@@ -243,7 +323,7 @@ export class Game {
     switch (d.kind) {
       case 'wave':
         if (!t) return;
-        face(a, t); emote(a, '👋'); fly('👋'); pop(); this.#motion(a, 'wave', 1400);
+        face(a, t); emote(a, '👋'); fly('👋'); pop(); this.#motion(a, 'wave', 1400, false, PRI.social);
         line = `${to}에게 인사했어요 👋`;
         break;
       case 'clink':
@@ -257,7 +337,8 @@ export class Game {
         break;
       case 'pour':
         if (!t) return;
-        face(a, t); fly('🍶'); emote(t, '🍺+1'); pop(); this.#motion(t, 'drink', 2500);
+        face(a, t); fly('🍶'); emote(t, '🍺+1'); pop();
+        if (!this.#react(t, traitsOf(t.avatar).gift, PRI.social)) this.#motion(t, 'drink', 2500, false, PRI.social);   // 선물 받은 반응
         line = `${to}에게 한 잔 따라줬어요 🍶`;
         break;
       case 'highfive':
@@ -268,9 +349,9 @@ export class Game {
         pop();
         line = `${to}와 하이파이브! 🙌`;
         break;
-      case 'laugh': emote(a, '😂', 2600); this.#motion(a, 'laugh', 1500); line = '크게 웃었어요 😂'; break;
+      case 'laugh': emote(a, '😂', 2600); this.#motion(a, 'laugh', 1500, false, PRI.social); line = '크게 웃었어요 😂'; break;
       case 'clap': emote(a, '👏', 2600); pop(); line = '박수를 쳤어요 👏'; break;
-      case 'sleep': emote(a, '💤', 4000); this.#motion(a, 'doze', 8000, true); line = '꾸벅꾸벅 졸아요 💤'; break;
+      case 'sleep': emote(a, '💤', 4000); this.#motion(a, 'doze', 8000, true, PRI.social); line = '꾸벅꾸벅 졸아요 💤'; break;
       case 'dance': emote(a, '🎶', 3600); a.danceUntil = now + 3600; line = '신나게 춤을 춰요 💃'; break;
       default: return;
     }
@@ -668,20 +749,30 @@ export class Game {
         e.moving = false;
       }
       e.t += dt;
-      if (e.motion && !e.motion.loop && e.motion.until <= performance.now()) e.motion = null;
-      else if (e.motion?.loop && e.motion.until <= performance.now() && e.motion.name !== 'doze') e.motion = null;
-      // 한참 가만히 있으면 존다(무언가 하면 깬다). 졸기 메뉴로 재운 것은 시간이 지나면 깬다.
-      // 취기는 시간이 지나면 조금씩 깬다. 취해 있는 동안에는 가끔 딸꾹질.
       const t = performance.now();
-      if (e.buzz > 0 && t - e.buzzAt >= BUZZ_DECAY_MS) { e.buzzAt = t; this.#buzz(e, -1); }
+      if (e.motion && e.motion.until <= t) e.motion = null;
+      if (e.wasMoving && !e.moving) { e.stoppedAt = t; this.#arrived(e); }
+      e.wasMoving = e.moving;
+      // 취기는 시간이 지나면 조금씩 깬다. 알딸딸해지면 가끔 딸꾹질.
+      if (e.buzz > 0 && t - e.buzzAt >= BUZZ_DECAY[0]) { e.buzzAt = t; this.#buzz(e, -BUZZ_DECAY[1]); }
       else if (e.buzz === 0) e.buzzAt = t;
-      if (e.tipsy && t >= e.hiccupAt) {
-        e.hiccupAt = t + HICCUP_MS[0] + ((e.id.charCodeAt(e.id.length - 1) * 977 + Math.floor(t / 1000)) % (HICCUP_MS[1] - HICCUP_MS[0]));
+      if (e.buzz >= BUZZ_TIPSY && t >= e.hiccupAt) {
+        e.hiccupAt = t + HICCUP_MS[0] + Math.random() * (HICCUP_MS[1] - HICCUP_MS[0]);
         if (!e.emote || e.emote.until < t) e.emote = { text: '딸꾹', from: t, until: t + 1100 };
       }
-      const idle = performance.now() - e.lastActive;
-      if (!e.motion && !e.moving && idle > DOZE_AFTER_MS) e.motion = { name: 'doze', start: performance.now(), until: Infinity, loop: true };
-      else if (e.motion?.name === 'doze' && e.motion.until !== Infinity && e.motion.until <= performance.now()) e.motion = null;
+      // 한참(3분) 가만히 있거나, 만취해서 멈춰 서면 존다. 무언가 하면 깬다.
+      const idle = t - e.lastActive;
+      const out = e.buzz >= BUZZ_OUT && t - e.stoppedAt > 2500;
+      if (!e.motion && !e.moving && e.cheersUntil < t && (idle > DOZE_AFTER_MS || out)) {
+        e.motion = { name: 'doze', start: t, until: Infinity, loop: true, pri: PRI.doze };
+      }
+      // 저절로 나오는 대기 동작: 캐릭터마다 간격이 다르다(15~40초 안팎)
+      const [lo, hi] = traitsOf(e.avatar).auto;
+      if (!e.autoAt || e.moving) e.autoAt = t + (lo + Math.random() * (hi - lo)) * 1000;
+      else if (t >= e.autoAt) {
+        e.autoAt = t + (lo + Math.random() * (hi - lo)) * 1000;
+        if (!e.motion && e.cheersUntil < t) this.#autoIdle(e, Math.min(idle, t - e.stoppedAt));
+      }
     }
     this.#npcUpdate(dt, performance.now());
     const me = this.entities.get(this.selfId);
@@ -746,8 +837,8 @@ export class Game {
         d.bites = bite;
         const who = eaters[bite % eaters.length];
         who.emote = { text: d.drink ? '꿀꺽' : '냠', from: now, until: now + 900 };
-        this.#buzz(who, d.drink ? (BUZZ[d.name] ?? 1) : -BUZZ_SNACK);
-        this.#motion(who, d.drink ? (DRINK_MOTION[d.name] ?? 'drink') : 'eat', 2500);
+        this.#buzz(who, d.drink ? (BUZZ[d.name] ?? 10 / SIPS) : -BUZZ_SNACK);
+        this.#motion(who, d.drink ? (DRINK_MOTION[d.name] ?? 'drink') : 'eat', 2500, false, PRI.direct);
         if (Math.abs(d.x - who.x) > 8) who.flip = d.x < who.x;
         for (let k = 0; k < 4; k++) this.#spark(d.x, d.y - 6, d.drink ? '#ffe9a8' : '#e8b56a');
       }
@@ -911,10 +1002,20 @@ export class Game {
     // 통짜 그림은 건배 동작을 시작 시점부터의 시간으로 재생한다
     const t = anim === 'cheers' && e.avatar.sprite ? (now - (e.cheersUntil - CHEERS_MS)) / 1000 : e.t;
     const flip = e.danceUntil > now && !e.moving ? Math.floor(e.t * 5) % 2 === 0 : e.flip;
-    const pose = { dir, anim, t: Math.max(0, t), flip };
+    const pose = { dir, anim, t: Math.max(0, t), flip, still: (now - (e.stoppedAt ?? 0)) / 1000 };
     if (anim === 'walk' && e.tipsy) pose.motion = { name: 'stagger' };
     else if (anim === 'idle' && e.motion) pose.motion = { name: e.motion.name, t: (now - e.motion.start) / 1000, loop: e.motion.loop };
+    // 알딸딸하면 서 있을 때 몸이 좌우로 흔들린다(취할수록 크게)
+    const sway = anim === 'idle' && e.buzz >= BUZZ_TIPSY && e.motion?.name !== 'doze';
+    if (sway) {
+      const { ctx } = this;
+      ctx.save();
+      ctx.translate(e.x, y);
+      ctx.rotate(Math.sin(e.t * 2.1) * (e.buzz >= BUZZ_DRUNK ? 0.06 : 0.035));
+      ctx.translate(-e.x, -y);
+    }
     this.renderer.draw(this.ctx, e.avatar, e.x, y, pose);
+    if (sway) this.ctx.restore();
   }
 
   #drawLabels(e, now) {

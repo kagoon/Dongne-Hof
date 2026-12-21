@@ -62,6 +62,11 @@ export class AvatarRenderer {
     return (avatar?.sprite && this.characters?.height(avatar.sprite)) || 84;
   }
 
+  /** 이 캐릭터에게 그 동작의 그림이 있는가(모션 그림을 아직 받는 중이면 false) */
+  hasMotion(avatar, name) {
+    return !!(avatar?.sprite && this.characters?.motionSet(avatar.sprite)?.meta.motions[name]);
+  }
+
   /**
    * @param {CanvasRenderingContext2D} ctx
    * @param {Avatar} avatar
