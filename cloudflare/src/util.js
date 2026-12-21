@@ -24,9 +24,9 @@ export const GEOMETRY = {
 };
 
 // 걸어서 통과할 수 없는 테이블(타원). 프론트 js/render/scenes.js 의 배치와 같아야 한다.
-const HALL_TABLES = [[200, 430], [430, 480], [660, 430], [900, 470], [290, 650], [530, 680], [770, 640], [1010, 660]];
+const HALL_TABLES = [[235, 440], [480, 455], [725, 440], [970, 455], [355, 650], [600, 665], [845, 650]];
 export const TABLES = {
-  HALL: HALL_TABLES.map(([x, y]) => ({ x, y, rx: 30, ry: 14 })),
+  HALL: HALL_TABLES.map(([x, y]) => ({ x, y, rx: 40, ry: 13 })),
   PRIVATE: [{ x: 320, y: 300, rx: 96, ry: 16 }],
 };
 
