@@ -60,14 +60,36 @@ export class CharacterSource {
 
   /** 이 캐릭터의 모션 그림(없거나 아직 받는 중이면 null). 처음 부르면 받기 시작한다. */
   motionSet(id) {
-    if (!this.meta?.motions?.includes(id)) return null;
+    const seated = id.endsWith('s') && this.canSit(id.slice(0, -1));     // 앉은 동작 세트는 <id>s 파일
+    if (!seated && !this.meta?.motions?.includes(id)) return null;
     let set = this.sets.get(id);
     if (!set) {
       set = { ready: false };
       this.sets.set(id, set);
       this.#loadSet(id, set);
+      if (!seated) this.seatSet(id);       // 앉는 순간 그림이 늦지 않게 같이 받아 둔다
     }
     return set.ready ? set : null;
+  }
+
+  /** 스툴에 앉을 수 있는 캐릭터인가(앉은 동작 그림이 있는가) */
+  canSit(id) { return !!this.meta?.seated?.includes(id); }
+
+  /** 앉은 동작 그림(sit·seat·drink·sip·eat·cheers·laugh·doze·sway). 없거나 받는 중이면 null */
+  seatSet(id) { return this.canSit(id) ? this.motionSet(id + 's') : null; }
+
+  /** 앉아 있을 때의 컷: 하는 동작이 있으면 그것, 없으면 앉아 숨쉬기 */
+  #seatFrame(set, pose) {
+    const m = set.meta.motions;
+    const mo = pose.motion;
+    for (const name of mo ? [mo.name, ...({ sip: ['drink'], drink: ['sip'] }[mo.name] ?? [])] : []) {
+      const a = m[name];
+      if (!a) continue;
+      const k = mo.loop ? (mo.t % a.dur) / a.dur : Math.min(0.999, Math.max(0, mo.t / a.dur));
+      return a.frames[Math.floor(k * a.frames.length)];
+    }
+    const a = m.seat;
+    return a ? a.frames[Math.floor(((pose.t % a.dur) / a.dur) * a.frames.length)] : null;
   }
 
   async #loadSet(id, set) {
@@ -146,8 +168,14 @@ export class CharacterSource {
     // 목록에서 빠진 캐릭터(배포 전에 들어온 세션 등)는 첫 손님 그림으로 대신한다
     const base = this.meta.frames[id] ?? this.meta.frames[this.meta.guests[0]];
     if (!base) return false;
-    const set = this.motionSet(id);
-    const mf = set ? this.#motionFrame(set, pose) : null;
+    let set = this.motionSet(id);
+    let mf = null;
+    if (pose.seated) {
+      const seat = this.seatSet(id);
+      mf = seat ? this.#seatFrame(seat, pose) : null;
+      if (mf) set = seat;
+    }
+    mf ??= set ? this.#motionFrame(set, pose) : null;
     if (mf) {
       const artLeft = set.meta.face === 'left';
       const lookLeft = pose.flip == null ? artLeft : pose.flip;

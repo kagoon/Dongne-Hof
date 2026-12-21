@@ -11,7 +11,7 @@ cid=sys.argv[1]; src=f'../sheets/{sys.argv[2] if len(sys.argv)>2 else cid}'   # 
 spec=json.load(open(f'{src}/motions.json')); COLS=4; STAND=208
 CELL=spec.get('anchor')      # [x, y]: 칸 안에서 발이 놓이는 점(예: 384×512 칸의 [192, 466]). 없으면 컷마다 발·머리를 찾아 맞춘다
 ANCHOR={'walk':'head','stagger':'hip'}     # 나머지는 발 중심
-DUR={'sit':0.9,'seat':2.7,'lapel':1.4,'bow':1.5,'order':2.0,'guide':1.8,'carry':0.96,'serve':1.6,'polish':2.0,'sleeve':1.4,'hair':1.4,'sigh':1.8,'watch':1.7,'wink':1.0,'flower':1.6,'heart':1.6,'wave':1.4,'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
+DUR={'sway':3.1,'sit':0.9,'seat':2.7,'lapel':1.4,'bow':1.5,'order':2.0,'guide':1.8,'carry':0.96,'serve':1.6,'polish':2.0,'sleeve':1.4,'hair':1.4,'sigh':1.8,'watch':1.7,'wink':1.0,'flower':1.6,'heart':1.6,'wave':1.4,'primp':1.8,'fold':2.6,'sip':2.5,'wine':3,'eat':2.5,'breathe':3,'blink':.45,'look':2,'walk':.88,'cheers':1.5,'laugh':1.5,'drink':2.5,'doze':4,'stagger':2}
 
 def defringe(rgb,alpha,solid=250,rounds=8):
     """반투명한 가장자리 픽셀의 색을 안쪽(완전히 불투명한 곳)의 색으로 바꾼다.
@@ -139,6 +139,9 @@ ver=hashlib.sha1(open(f'motions_{cid}.webp','rb').read()).hexdigest()[:10]; os.r
 json.dump({'image':f'{cid}.{ver}.webp','w':atlas.size[0],'h':atlas.size[1],'scale':0.5,'face':spec['face'],'motions':meta},open(f'motions_{cid}.json','w'),separators=(',',':'))
 # 기존 아틀라스용: 서 있는 그림 + 걷기
 stand=motions.get('blink') or motions.get('breathe')      # 숨쉬기 그림이 없으면 눈 깜빡임의 첫 컷(똑바로 선 그림)
+if not stand:      # 앉은 동작 세트(<ID>s)처럼 서 있는 그림이 없는 세트는 여기까지
+    print(report); print({k:len(v) for k,v in motions.items()}, atlas.size, os.path.getsize(f'motions_{cid}.{ver}.webp')//1024,'KB')
+    Image.new('RGB',atlas.size,(90,59,38)).save(f'/tmp/motions_{cid}.png'); sh=Image.new('RGBA',atlas.size,(90,59,38,255)); sh.alpha_composite(atlas); sh.convert('RGB').save(f'/tmp/motions_{cid}.png'); sys.exit()
 Image.fromarray(stand[0][0],'RGBA').save(f'cut_{cid}.png')
 walk=json.load(open('walk.json'))
 if 'walk' in motions:

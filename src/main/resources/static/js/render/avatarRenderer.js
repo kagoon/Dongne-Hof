@@ -63,8 +63,15 @@ export class AvatarRenderer {
   }
 
   /** 이 캐릭터에게 그 동작의 그림이 있는가(모션 그림을 아직 받는 중이면 false) */
-  hasMotion(avatar, name) {
-    return !!(avatar?.sprite && this.characters?.motionSet(avatar.sprite)?.meta.motions[name]);
+  hasMotion(avatar, name, seated = false) {
+    if (!avatar?.sprite) return false;
+    const set = seated ? this.characters?.seatSet(avatar.sprite) : this.characters?.motionSet(avatar.sprite);
+    return !!set?.meta.motions[name];
+  }
+
+  /** 스툴에 앉을 수 있는 캐릭터인가 */
+  canSit(avatar) {
+    return !!(avatar?.sprite && this.characters?.canSit(avatar.sprite));
   }
 
   /**

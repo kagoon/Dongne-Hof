@@ -253,7 +253,7 @@ export class Game {
   /** 목록에서 이 캐릭터에게 그림이 있는 첫 동작을 재생한다 */
   #react(e, names, pri) {
     if (!e || e.moving || !names) return false;
-    const name = (Array.isArray(names) ? names : [names]).find((n) => this.renderer.hasMotion(e.avatar, n));
+    const name = (Array.isArray(names) ? names : [names]).find((n) => this.renderer.hasMotion(e.avatar, n, !!e.seat));
     return name ? this.#motion(e, name, MOTION_MS[name] ?? 1600, false, pri) : false;
   }
 
@@ -729,7 +729,7 @@ export class Game {
   #freeSeat(table, me, x, y) {
     const taken = (s) => [...this.entities.values()].some((e) => e !== me && Math.hypot(e.tx - s.x, e.ty - s.y) < 16);
     const [minX, minY, maxX, maxY] = this.space.bounds;
-    const canSit = this.renderer.hasMotion(me.avatar, 'seat');
+    const canSit = this.renderer.canSit(me.avatar);
     const seats = table.seats
       .filter((s) => canSit || !s.side)
       .filter((s) => s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY && !taken(s))
@@ -847,7 +847,7 @@ export class Game {
       if (e.wasMoving && !e.moving) { e.stoppedAt = t; this.#arrived(e); }
       // 스툴 자리에 멈춰 있고 앉는 그림이 있는 캐릭터는 앉는다(처음 보는 순간 이미 앉아 있던 사람은 앉은 채로)
       if (!e.moving && !e.seat && dist <= 1) {
-        const stool = this.renderer.hasMotion(e.avatar, 'seat') ? this.scene?.stoolAt(e.x, e.y) : null;
+        const stool = this.renderer.canSit(e.avatar) ? this.scene?.stoolAt(e.x, e.y) : null;
         if (stool) { e.seat = { stool, at: e.wasMoving ? t : -Infinity }; e.riseAt = null; e.flip = stool.side > 0; }
       }
       // 일어나다 말고 다시 그 자리를 고르면 도로 앉는다
@@ -1110,12 +1110,15 @@ export class Game {
     const flip = e.danceUntil > now && !e.moving ? Math.floor(e.t * 5) % 2 === 0 : e.flip;
     let pose = { dir, anim, t: Math.max(0, t), flip, still: (now - (e.stoppedAt ?? 0)) / 1000 };
     if (e.seat && !e.moving) {
-      // 앉기 → 앉아 숨쉬기 → (떠날 때) 앉기를 거꾸로. 앉은 동안에는 서서 하는 동작을 쓰지 않는다.
+      // 앉기 → 앉아 숨쉬기 → (떠날 때) 앉기를 거꾸로. 앉은 동안에는 앉은 그림이 있는 동작만 한다.
       const sat = (now - e.seat.at) / 1000, rise = e.riseAt ? (now - e.riseAt) / 1000 : null;
       const motion = rise != null ? { name: 'sit', t: Math.max(0, SIT_MS / 1000 - rise), loop: false }
         : sat < SIT_MS / 1000 ? { name: 'sit', t: sat, loop: false }
-        : { name: 'seat', t: e.t, loop: true };
-      pose = { dir: 'down', anim: 'idle', t: e.t, flip: e.seat.stool.side > 0, motion };
+        : e.cheersUntil > now ? { name: 'cheers', t: (now - (e.cheersUntil - CHEERS_MS)) / 1000, loop: false }
+        : e.motion && this.renderer.hasMotion(e.avatar, e.motion.name, true) ? { name: e.motion.name, t: (now - e.motion.start) / 1000, loop: e.motion.loop }
+        : e.buzz >= BUZZ_TIPSY ? { name: 'sway', t: e.t, loop: true }      // 알딸딸하면 앉은 채로 흔들린다
+        : null;
+      pose = { dir: 'down', anim: 'idle', t: e.t, flip: e.seat.stool.side > 0, seated: true, motion };
       this.renderer.draw(this.ctx, e.avatar, e.x, e.y, pose);
       return;
     }
