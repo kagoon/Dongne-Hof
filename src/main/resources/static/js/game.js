@@ -1093,9 +1093,9 @@ export class Game {
     const tables = this.scene.tables.map((t) => ({ table: t, y: t.y }));
     // 접시는 놓인 테이블 상판 바로 다음에 그린다(날아오는 중에는 맨 위)
     const plates = this.dishes.map((d) => ({ plate: d, y: d.table && now - d.start >= DISH_ARRIVE_MS ? d.table.y + 0.5 : Infinity }));
-    // 스툴: 뒤 조각 → 앉은 사람 → 앞 조각 → 테이블 순서(같은 y 에서 이 차례가 되게 조금씩 앞당겨 둔다)
+    // 스툴: 뒤 조각 → 앉은 사람 → 앞 조각 순서(스툴 자리의 y 에서 이 차례가 되게 조금씩 앞당겨 둔다). 안쪽 자리는 테이블보다 먼저, 바깥쪽 자리는 나중에 그려진다.
     const stools = this.scene.tables.filter((t) => t.sit).flatMap((t) => t.seats.filter((q) => q.side).flatMap((q) => [
-      { stool: q, part: 'back', y: t.y - 0.3 }, { stool: q, part: 'front', y: t.y - 0.1 }]));
+      { stool: q, part: 'back', y: q.y - 0.3 }, { stool: q, part: 'front', y: q.y - 0.1 }]));
     const order = (o) => (o.seat && !o.moving ? o.y - 0.2 : o.y);
     const layered = [...front, ...stools, ...tables, ...plates].sort((a, b) => order(a) - order(b));
     this.scene.drawForeground(ctx);

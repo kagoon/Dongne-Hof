@@ -6,14 +6,13 @@
 // 4인 테이블 7개(28석). 정원 30명 가운데 나머지는 카운터 앞이나 테이블 곁에 선다.
 const HALL_TABLES = [[235, 440], [480, 455], [725, 440], [970, 455], [355, 650], [600, 665], [845, 650]];
 const HALL_SPOTS = [[-50, 2], [50, 2], [-30, 26], [30, 26], [-28, -22], [28, -22]];     // 테이블 둘레에 서는 자리
-const ROOM_TABLE = [320, 300];
-const ROOM_SPOTS = [[-70, -24], [0, -24], [70, -24], [-70, 30], [0, 30], [70, 30]];
+const ROOM_TABLES = [[212, 305], [428, 305]];   // 별실: 4인 테이블 둘(8석, 정원 6명까지)
 const TABLE_H = 38;
 // 앉는 테이블: 낮은 나무 테이블 양옆에 스툴 하나씩. 앉는 그림이 없는 캐릭터는 앞뒤에 서서 낀다.
 const SIT_TABLES = new Set([0, 1, 2, 3, 4, 5, 6]);
 const SIT_TOP = 58;                                    // 낮은 테이블 상판 높이
 // 네모 테이블 양옆에 둘씩 마주 앉는다(안쪽·바깥쪽). 나머지는 앉는 그림이 없는 캐릭터가 서는 자리.
-const SIT_SPOTS = [[-50, -22, -1], [50, -22, 1], [-74, 14, -1], [74, 14, 1], [0, -36], [-22, 34], [22, 34]];   // 셋째 값: 스툴(-1 왼쪽, 1 오른쪽)
+const SIT_SPOTS = [[-54, -20, -1], [54, -20, 1], [-60, 14, -1], [60, 14, 1], [0, -36], [-22, 34], [22, 34]];   // 셋째 값: 스툴(-1 왼쪽, 1 오른쪽)
 // 가구 그림은 캐릭터와 같은 배율(0.5)로, 바닥 기준점을 맞춰 그린다
 const FURN_SCALE = 0.5, FURN_AX = 95.3, FURN_AY = 231.3;
 const FURN = {};
@@ -53,7 +52,7 @@ export class Scene {
       ? HALL_TABLES.map(([x, y], i) => (SIT_TABLES.has(i)
         ? { x, y, rx: 44, ry: 15, i, sit: true, top: SIT_TOP, seats: SIT_SPOTS.map(([dx, dy, side]) => ({ x: x + dx, y: y + dy, side: side ?? 0 })) }
         : { x, y, rx: 34, ry: 18, i, seats: HALL_SPOTS.map(([dx, dy]) => ({ x: x + dx, y: y + dy })) }))
-      : [{ x: ROOM_TABLE[0], y: ROOM_TABLE[1], rx: 100, ry: 20, i: 0, seats: ROOM_SPOTS.map(([dx, dy]) => ({ x: ROOM_TABLE[0] + dx, y: ROOM_TABLE[1] + dy })) }];
+      : ROOM_TABLES.map(([x, y], i) => ({ x, y, rx: 44, ry: 15, i, sit: true, top: SIT_TOP, seats: SIT_SPOTS.map(([dx, dy, side]) => ({ x: x + dx, y: y + dy, side: side ?? 0 })) }));
     this.counterZone = kind === 'HALL' ? { x: 250, y: 150, w: 700, h: 130 } : null;
     this.counterSpot = kind === 'HALL' ? { x: 600, y: 236 } : null;
     this.lanterns = kind === 'HALL'
@@ -388,12 +387,12 @@ function drawRoom(g, s) {
   }
   // 나무 바닥
   floorBoards(g, 0, 150, W, H - 150, '#4f3523');
-  tableShadow(g, ROOM_TABLE[0], ROOM_TABLE[1], 106, 14);
+  ROOM_TABLES.forEach(([x, y]) => tableShadow(g, x, y, 46));
   lantern(g, 320, 60, '宴');
   slidingDoor(g, s.exit, '홀로', '#24324f');
   g.fillStyle = 'rgba(255,230,190,0.5)';
   g.font = '13px "Noto Sans KR", sans-serif';
   g.textAlign = 'center';
-  g.fillText('별실 · 우리끼리 서서 한 잔', W / 2, H - 12);
+  g.fillText('별실 · 우리끼리 앉아서 한 잔', W / 2, H - 12);
   void WARM;
 }

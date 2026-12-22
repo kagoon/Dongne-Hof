@@ -27,7 +27,7 @@ export const GEOMETRY = {
 const HALL_TABLES = [[235, 440], [480, 455], [725, 440], [970, 455], [355, 650], [600, 665], [845, 650]];
 export const TABLES = {
   HALL: HALL_TABLES.map(([x, y]) => ({ x, y, rx: 40, ry: 13 })),
-  PRIVATE: [{ x: 320, y: 300, rx: 96, ry: 16 }],
+  PRIVATE: [{ x: 212, y: 305, rx: 40, ry: 13 }, { x: 428, y: 305, rx: 40, ry: 13 }],
 };
 
 /** 목적지가 테이블 안이면 가장자리 밖으로 밀어낸다(정상 클라이언트는 애초에 자리로 보낸다) */
