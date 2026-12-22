@@ -169,6 +169,11 @@ export class Lobby extends DurableObject {
     ));
   }
 
+  /** 입장 화면용: 별실 수와 쓰는 중인 캐릭터를 한 번의 호출로 */
+  async status() {
+    return { rooms: await this.roomCount(), taken: await this.takenSprites() };
+  }
+
   async roomCount() {
     return (await this.ctx.storage.list({ prefix: 'room:' })).size;
   }

@@ -847,7 +847,7 @@ function loadSaved() { try { return JSON.parse(localStorage.getItem('donghof.pro
 buildPicker();
 refreshStatus();
 // 입장 화면에 머무는 동안 누가 들어오고 나가는지(고를 수 있는 캐릭터) 따라간다
-setInterval(() => { if (!$('#entry').hidden && !document.hidden) refreshStatus(); }, 4000);
+setInterval(() => { if (!$('#entry').hidden && !document.hidden) refreshStatus(); }, 8000);   // 서버 호출을 아끼려고 8초마다(선점 여부는 입장할 때 서버가 다시 확인한다)
 const saved = loadSession();
 if (saved && !inviteCode && !masterMode) {
   // 새로고침 복귀: 같은 자리, 같은 공간으로

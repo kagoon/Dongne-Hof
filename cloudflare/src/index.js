@@ -72,13 +72,7 @@ async function api(request, env, url, path) {
   const method = request.method;
   const ip = request.headers.get('CF-Connecting-IP') ?? 'local';
 
-  if (method === 'GET' && path === '/api/status') {
-    const [hall, rooms, taken] = await Promise.all([
-      spaceOf(env, HALL_ID).hallInfo(), lobbyOf(env).roomCount(), lobbyOf(env).takenSprites()]);
-    return json({ hall: { count: hall.count, capacity: hall.capacity }, counter: hall.counter, rooms, taken, transport: 'ws',
-      version: env.APP_VERSION || env.CF_VERSION_METADATA?.id || 'dev',   // APP_VERSION 은 로컬 테스트용
-    });
-  }
+  if (method === 'GET' && path === '/api/status') return json(await venueStatus(env));
 
   if (method === 'GET' && path === '/api/rooms') return json(await lobbyOf(env).listRooms());
 
@@ -143,4 +137,20 @@ async function api(request, env, url, path) {
   }
 
   return json({ code: 'NOT_FOUND', message: 'not found' }, 404);
+}
+
+// 입장 화면은 몇 초마다 상태를 묻는다. 묻는 사람이 많아도 Durable Object 호출은 몇 초에 한 번만 나가게 잠깐 기억해 둔다
+// (무료 요금제의 하루 요청 한도를 입장 화면이 다 쓰지 않도록). 캐릭터 선점은 입장할 때 서버가 다시 확인하므로 조금 늦어도 된다.
+const STATUS_TTL_MS = 5000;
+let statusMemo = null;      // { at, value } — 값만 기억한다(다른 요청의 Promise 를 기다리면 Workers 에서 멈출 수 있다)
+async function venueStatus(env) {
+  const ttl = env.STATUS_TTL_MS === undefined ? STATUS_TTL_MS : Number(env.STATUS_TTL_MS);   // 테스트에서는 0
+  if (statusMemo && Date.now() - statusMemo.at < ttl) return statusMemo.value;
+  const [hall, lobby] = await Promise.all([spaceOf(env, HALL_ID).hallInfo(), lobbyOf(env).status()]);
+  const value = {
+    hall: { count: hall.count, capacity: hall.capacity }, counter: hall.counter, rooms: lobby.rooms, taken: lobby.taken, transport: 'ws',
+    version: env.APP_VERSION || env.CF_VERSION_METADATA?.id || 'dev',   // APP_VERSION 은 로컬 테스트용
+  };
+  statusMemo = { at: Date.now(), value };
+  return value;
 }
