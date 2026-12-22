@@ -273,7 +273,7 @@ function startGame(res, invite = null, resumed = false) {
     onSnapshot: (d) => onSnapshot(d),
     onChatLog: (name, text, kind, extra) => logChat(name, text, kind, extra),
     onCounter: (c) => {
-      $('#counterBadge').textContent = c.mode === 'MASTER' ? `🍶 ${c.name} 영업중` : '🧑‍🍳 알바 부르기';
+      $('#counterBadge').replaceChildren(...(c.mode === 'MASTER' ? [`🍶 ${c.name}`, wide(' 영업중')] : ['🧑‍🍳 알바', wide(' 부르기')]));
     },
     onDish: (d) => showDish(d),
     onRoster: (count) => renderSpaceName(count),
@@ -344,6 +344,10 @@ function onSnapshot(d) {
   for (const t of leaving$.values()) clearTimeout(t);   // 공간을 옮기면 이전 공간의 알림은 버린다
   leaving$.clear();
   logChat('', inRoom ? `「${d.space.name}」에 들어왔어요.` : (TOUCH ? '홀에 들어왔어요. 바닥을 눌러 걸어 보세요!' : '홀에 들어왔어요. WASD 키나 바닥 클릭으로 걸어 보세요!'), 'system');
+  // 빈 홀에 혼자 들어왔으면 바로 친구를 부를 수 있게 권한다
+  if (!inRoom && !isMaster && d.players.filter((p) => p.role !== 'MASTER').length <= 1) {
+    logChat('', '지금은 홀에 혼자예요. 친구를 불러 같이 한잔해요!', 'system', { invite: true });
+  }
   if (!tipShown) {
     tipShown = true;
     logChat('', TOUCH ? '사람이나 테이블을 길게 누르면 할 수 있는 일이 나와요.' : '사람이나 테이블을 우클릭하면 할 수 있는 일이 나와요.', 'system');
@@ -353,9 +357,31 @@ function onSnapshot(d) {
 function renderSpaceName(count) {
   if (!currentSpace) return;
   const s = currentSpace;
-  $('#spaceName').textContent = s.type === 'PRIVATE'
-    ? `🏮 ${s.name} (${count}/${s.capacity})${s.locked ? ' 🔒' : ''}`
-    : `동네호프 홀 (${count}/${s.capacity})`;
+  // 좁은 화면에서는 .wide 부분이 빠져 "홀 3/30" 처럼 짧아진다
+  $('#spaceName').replaceChildren(...(s.type === 'PRIVATE'
+    ? [`🏮 ${s.name} `, wide('('), `${count}/${s.capacity}`, wide(')'), s.locked ? ' 🔒' : '']
+    : [wide('동네호프 '), '홀 ', wide('('), `${count}/${s.capacity}`, wide(')')]));
+}
+
+/** 넓은 화면에서만 보이는 글자 조각(폰에서는 상단 버튼이 한 줄에 들어가게 뺀다) */
+function wide(text) {
+  const span = document.createElement('span');
+  span.className = 'wide';
+  span.textContent = text;
+  return span;
+}
+
+// 홀에 혼자 들어왔을 때 권하는 초대 링크
+async function shareHall(btn) {
+  const url = `${location.origin}/`;
+  try {
+    if (TOUCH && navigator.share) { await navigator.share({ title: '동네호프.io', text: '동네호프에서 한잔해요 🍻', url }); return; }
+    await navigator.clipboard.writeText(url);
+    btn.textContent = '✅ 복사됨';
+    toastText('링크를 복사했어요! 친구에게 보내 주세요 📩');
+  } catch (e) {
+    if (e?.name !== 'AbortError') prompt('친구에게 보낼 링크', url);
+  }
 }
 
 function onOtherEvent(ev) {
@@ -465,8 +491,8 @@ $('#copyInviteBtn').addEventListener('click', async () => {
     toastText('초대 링크를 복사했어요! 친구에게 보내 주세요 📩');
     logChat('', `🔗 복사된 초대 링크: ${url}`, 'system');
     const btn = $('#copyInviteBtn');
-    btn.textContent = '✅ 복사됨';
-    setTimeout(() => { btn.textContent = '🔗 초대링크'; }, 2500);
+    btn.replaceChildren('✅', wide(' 복사됨'));
+    setTimeout(() => { btn.replaceChildren('🔗', wide(' 초대링크')); }, 2500);
   } catch {
     prompt('초대 링크', url);
   }
@@ -552,6 +578,7 @@ function presence(kind, id, nickname) {
     return;
   }
   if (leaving$.has(id)) { clearTimeout(leaving$.get(id)); leaving$.delete(id); return; }
+  document.querySelectorAll('#chatLog li.invite').forEach((el) => el.remove());   // 누가 왔으면 '혼자예요' 권유는 거둔다
   logChat('', `${nickname}님이 들어왔어요.`, 'system');
 }
 
@@ -755,13 +782,22 @@ function logChat(name, text, kind = '', extra = null) {
       btn.addEventListener('click', () => { net?.order(extra.suggest); btn.disabled = true; });
       li.append(btn);
     }
+    if (extra?.invite) {           // 혼자일 때: 친구 부르기
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'log-action';
+      btn.textContent = TOUCH && navigator.share ? '🔗 친구 부르기' : '🔗 링크 복사';
+      btn.addEventListener('click', () => shareHall(btn));
+      li.classList.add('invite');
+      li.append(btn);
+    }
     return li;
   };
   const li = make();
   const log = $('#chatLog');
   log.append(li);
   while (log.children.length > 6) log.firstElementChild.remove();
-  setTimeout(() => li.remove(), extra?.suggest ? 30000 : 20000);
+  setTimeout(() => li.remove(), extra?.invite ? 60000 : extra?.suggest ? 30000 : 20000);
   // 기록 패널에는 계속 남는다
   const list = $('#historyList');
   const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 30;

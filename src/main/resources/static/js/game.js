@@ -734,10 +734,12 @@ export class Game {
     const taken = (s) => [...this.entities.values()].some((e) => e !== me && Math.hypot(e.tx - s.x, e.ty - s.y) < 16);
     const [minX, minY, maxX, maxY] = this.space.bounds;
     const canSit = this.renderer.canSit(me.avatar);
-    const seats = table.seats
+    const free = table.seats
       .filter((s) => canSit || !s.side)
       .filter((s) => s.x >= minX && s.x <= maxX && s.y >= minY && s.y <= maxY && !taken(s))
       .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+    // 앉을 수 있으면 스툴이 먼저다(테이블 어디를 눌러도 앉는다). 스툴이 다 찼을 때만 곁에 선다.
+    const seats = [...free.filter((s) => s.side), ...free.filter((s) => !s.side)];
     if (seats.length) return seats[0];
     // 만석이면 테이블 가장자리 바로 밖에 선다
     const a = Math.atan2((y - table.y) / table.ry, (x - table.x) / table.rx);
@@ -823,6 +825,16 @@ export class Game {
     this.#update(dt);
     this.#render();
     requestAnimationFrame((t) => this.#frame(t));
+  }
+
+  /** 지금 화면에 보이는 장면 범위(월드 좌표) */
+  #view() {
+    const hw = this.canvas.clientWidth / this.cam.scale / 2;
+    const top = this.cam.y - (this.canvas.clientHeight - BOTTOM_BAR) / this.cam.scale / 2;
+    return {
+      minX: Math.max(0, this.cam.x - hw), maxX: Math.min(this.space.width, this.cam.x + hw),
+      minY: Math.max(0, top),
+    };
   }
 
   /** 키보드(WASD·방향키)로 걷기: 누르고 있는 방향. (0,0) 이면 멈춘다. */
@@ -1001,7 +1013,7 @@ export class Game {
       const near = me && Math.hypot(me.x - t.x, me.y - t.y) < 150;
       if (!hover && !near) continue;
       for (const seat of t.seats) {
-        if (seat.side) continue;                   // 스툴은 그림이 자리 표시다
+        if (seat.side || t.sit) continue;          // 스툴은 그림이 자리 표시다. 앉는 테이블의 서는 자리는 만석일 때만 쓰니 표시하지 않는다
         if (seat.x < minX || seat.x > maxX || seat.y < minY || seat.y > maxY) continue;
         let taken = false;
         for (const e of this.entities.values()) if (Math.hypot(e.tx - seat.x, e.ty - seat.y) < 18) { taken = true; break; }
@@ -1207,23 +1219,24 @@ export class Game {
       e.emote = null;
     }
     if (e.bubble && e.bubble.until > now) {
-      const half = this.canvas.clientWidth / this.cam.scale / 2;    // 말풍선이 화면 밖으로 나가지 않게
-      drawBubble(ctx, e.bubble.text, e.x, tagTop - 9, ts, this.cam.x - half + 6, this.cam.x + half - 6);
+      // 말풍선이 화면이나 장면 밖으로 나가지 않게(위쪽은 상단 버튼 줄 아래로)
+      const v = this.#view();
+      drawBubble(ctx, e.bubble.text, e.x, tagTop - 9, ts, v.minX + 6, v.maxX - 6, v.minY + 46 / this.cam.scale);
     } else if (e.bubble) {
       e.bubble = null;
     }
   }
 }
 
-function drawBubble(ctx, text, x, y, ts = 1, minX = -Infinity, maxX = Infinity) {
+function drawBubble(ctx, text, x, y, ts = 1, minX = -Infinity, maxX = Infinity, minY = -Infinity) {
   ctx.font = `${12 * ts}px "Noto Sans KR", sans-serif`;
-  const maxW = 190 * ts;
+  const maxW = Math.min(190 * ts, maxX - minX - 16 * ts);
   const lines = wrap(ctx, text, maxW).slice(0, 7);   // 80자까지 잘리지 않게
   const lh = 16 * ts;
   const w = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width))) + 16 * ts;
   const h = lines.length * lh + 10 * ts;
   const bx = Math.max(minX, Math.min(maxX - w, x - w / 2));
-  const by = y - h;
+  const by = Math.max(minY, y - h);
   const cx = bx + w / 2;
   ctx.fillStyle = 'rgba(255,250,240,0.96)';
   ctx.strokeStyle = 'rgba(60,30,20,0.6)';
@@ -1238,18 +1251,30 @@ function drawBubble(ctx, text, x, y, ts = 1, minX = -Infinity, maxX = Infinity) 
   lines.forEach((l, i) => ctx.fillText(l, cx, by + 5 * ts + 12 * ts + i * lh));
 }
 
+/** 띄어쓰기에서 줄을 바꾼다(한 낱말이 너무 길 때만 글자 단위). 줄 길이는 비슷하게 맞춘다. */
 function wrap(ctx, text, maxW) {
-  const out = [];
-  let line = '';
-  for (const ch of [...text]) {
-    const next = line + ch;
-    if (ctx.measureText(next).width > maxW && line) {
-      out.push(line);
-      line = ch;
-    } else {
-      line = next;
+  const fit = (limit) => {
+    const out = [];
+    let line = '';
+    for (const word of text.trim().split(/\s+/)) {
+      const next = line ? `${line} ${word}` : word;
+      if (ctx.measureText(next).width <= limit) { line = next; continue; }
+      if (line) out.push(line);
+      line = '';
+      for (const ch of [...word]) {           // 낱말 하나가 한 줄을 넘으면 글자 단위로
+        if (ctx.measureText(line + ch).width > limit && line) { out.push(line); line = ch; } else line += ch;
+      }
     }
+    if (line) out.push(line);
+    return out;
+  };
+  const lines = fit(maxW);
+  if (lines.length < 2) return lines;
+  // 같은 줄 수로 들어가는 가장 좁은 폭을 찾아, 마지막 줄에 한두 글자만 남는 일을 줄인다
+  let lo = maxW / lines.length, hi = maxW;
+  for (let i = 0; i < 8; i++) {
+    const mid = (lo + hi) / 2;
+    if (fit(mid).length <= lines.length) hi = mid; else lo = mid;
   }
-  if (line) out.push(line);
-  return out;
+  return fit(hi);
 }
