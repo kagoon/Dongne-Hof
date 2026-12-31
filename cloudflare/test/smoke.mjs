@@ -135,11 +135,11 @@ await test('별실 안에서만 채팅·건배가 공유되고, 주문은 알바
 
   hall.ws.send(JSON.stringify({ op: 'move', x: -500, y: 99999 }));
   const mv = await waitFor(hall.events, 'player.move');
-  assert.deepEqual([mv.x, mv.y], [40, 770]);
+  assert.deepEqual([mv.x, mv.y], [40, 622]);
   hall.events.length = 0;
-  hall.ws.send(JSON.stringify({ op: 'move', x: 480, y: 456 }));   // 테이블 한가운데
+  hall.ws.send(JSON.stringify({ op: 'move', x: 440, y: 416 }));   // 테이블 한가운데
   const onTable = await waitFor(hall.events, 'player.move');
-  assert.ok(((onTable.x - 480) / 40) ** 2 + ((onTable.y - 455) / 13) ** 2 >= 1, '테이블 위에는 설 수 없음');
+  assert.ok(((onTable.x - 440) / 40) ** 2 + ((onTable.y - 415) / 13) ** 2 >= 1, '테이블 위에는 설 수 없음');
   const svg = await fetch(BASE + served.dish.imageUrl);
   assert.equal(svg.headers.get('content-type'), 'image/svg+xml');
   assert.match(served.dish.imageUrl, /^\/api\/dishes\/image\?v=2/, '메뉴판에 없는 안주는 생성 그림');
@@ -172,7 +172,7 @@ await test('우클릭 상호작용, 소품 바꾸기, 새로고침 복귀', asyn
   const back = await join(a.token, 'hall', { resume: { x: 300, y: 500, prop: 'highball' } });
   assert.deepEqual([back.snap.self.id, back.snap.self.x, back.snap.self.y, back.snap.self.avatar.prop], [A.snap.self.id, 300, 500, 'highball']);
   const wild = await join(b.token, 'hall', { resume: { x: 1e9, y: -1e9, prop: 'sword' } });
-  assert.deepEqual([wild.snap.self.x, wild.snap.self.y, wild.snap.self.avatar.prop], [1160, 300, 'beer'], '복귀 좌표는 경계 안으로');
+  assert.deepEqual([wild.snap.self.x, wild.snap.self.y, wild.snap.self.avatar.prop], [840, 300, 'beer'], '복귀 좌표는 경계 안으로');
   back.ws.close(); wild.ws.close(); B.ws.close();
   await sleep(200);
 });

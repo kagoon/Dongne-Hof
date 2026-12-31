@@ -3,13 +3,13 @@
 
 // 가구 배치(스탠딩 바). 그림과 길 찾기가 같은 값을 쓴다(서버 cloudflare/src/util.js 의 TABLES 와도 같아야 한다).
 // 좌표는 테이블 기둥이 바닥에 닿는 점. 상판은 그보다 TABLE_H 만큼 위에 떠 있다.
-// 4인 테이블 7개(28석). 정원 30명 가운데 나머지는 카운터 앞이나 테이블 곁에 선다.
-const HALL_TABLES = [[235, 440], [480, 455], [725, 440], [970, 455], [355, 650], [600, 665], [845, 650]];
+// 4인 테이블 5개(20석). 정원 30명 가운데 나머지는 카운터 앞이나 테이블 곁에 선다.
+const HALL_TABLES = [[210, 415], [440, 415], [670, 415], [325, 560], [555, 560]];
 const HALL_SPOTS = [[-50, 2], [50, 2], [-30, 26], [30, 26], [-28, -22], [28, -22]];     // 테이블 둘레에 서는 자리
 const ROOM_TABLES = [[212, 305], [428, 305]];   // 별실: 4인 테이블 둘(8석, 정원 6명까지)
 const TABLE_H = 38;
 // 앉는 테이블: 낮은 나무 테이블 양옆에 스툴 하나씩. 앉는 그림이 없는 캐릭터는 앞뒤에 서서 낀다.
-const SIT_TABLES = new Set([0, 1, 2, 3, 4, 5, 6]);
+const SIT_TABLES = new Set([0, 1, 2, 3, 4]);
 const SIT_TOP = 58;                                    // 낮은 테이블 상판 높이
 // 네모 테이블 양옆에 둘씩 마주 앉는다(안쪽·바깥쪽). 나머지는 앉는 그림이 없는 캐릭터가 서는 자리.
 const SIT_SPOTS = [[-36, -20, -1], [36, -20, 1], [-62, 14, -1], [62, 14, 1], [0, -36], [-22, 34], [22, 34]];   // 셋째 값: 스툴(-1 왼쪽, 1 오른쪽)
@@ -44,7 +44,7 @@ export class Scene {
     this.height = height;
     this.bg = null;
     this.fg = null;
-    this.door = kind === 'HALL' ? { x: 1120, y: 330, w: 70, h: 150 } : null;
+    this.door = kind === 'HALL' ? { x: 800, y: 330, w: 70, h: 150 } : null;
     // 나가는 문(왼쪽 벽): 홀에서는 가게 밖으로, 별실에서는 홀로. 화면 아래쪽은 채팅 바에 가려서 쓰지 않는다.
     this.exit = kind === 'HALL' ? { x: 10, y: 330, w: 70, h: 150 } : { x: 8, y: 196, w: 46, h: 118 };
     // 걸어서 통과할 수 없는 테이블 밑동(타원)과 그 둘레에 서는 자리
@@ -53,10 +53,10 @@ export class Scene {
         ? { x, y, rx: 44, ry: 15, i, sit: true, top: SIT_TOP, seats: SIT_SPOTS.map(([dx, dy, side]) => ({ x: x + dx, y: y + dy, side: side ?? 0 })) }
         : { x, y, rx: 34, ry: 18, i, seats: HALL_SPOTS.map(([dx, dy]) => ({ x: x + dx, y: y + dy })) }))
       : ROOM_TABLES.map(([x, y], i) => ({ x, y, rx: 44, ry: 15, i, sit: true, top: SIT_TOP, seats: SIT_SPOTS.map(([dx, dy, side]) => ({ x: x + dx, y: y + dy, side: side ?? 0 })) }));
-    this.counterZone = kind === 'HALL' ? { x: 250, y: 150, w: 700, h: 130 } : null;
-    this.counterSpot = kind === 'HALL' ? { x: 600, y: 236 } : null;
+    this.counterZone = kind === 'HALL' ? { x: 260, y: 150, w: 360, h: 130 } : null;
+    this.counterSpot = kind === 'HALL' ? { x: 440, y: 236 } : null;
     this.lanterns = kind === 'HALL'
-      ? [[150, 70], [282, 60], [918, 60], [1050, 70]]
+      ? [[110, 70], [226, 60], [654, 60], [770, 70]]
       : [[320, 60]];
   }
 
@@ -305,7 +305,7 @@ function drawHall(g, s) {
   // 메뉴판
   const menu = ['생맥주', '소주', '하이볼', '오뎅탕', '골뱅이', '노가리', '계란말이'];
   menu.forEach((m, i) => {
-    const x = 330 + i * 80;
+    const x = 160 + i * 80;
     g.fillStyle = '#efe3c8'; g.fillRect(x, 24, 56, 76);
     g.strokeStyle = '#2a1a10'; g.lineWidth = 2; g.strokeRect(x, 24, 56, 76);
     g.fillStyle = '#2a1a10';
@@ -314,62 +314,62 @@ function drawHall(g, s) {
     [...m].forEach((ch, j) => g.fillText(ch, x + 28, 46 + j * 17));
   });
   // 주방 창(카운터 뒤)
-  g.fillStyle = '#2b1c14'; g.fillRect(260, 110, 680, 90);
-  g.fillStyle = 'rgba(255,190,110,0.18)'; g.fillRect(270, 118, 660, 74);
+  g.fillStyle = '#2b1c14'; g.fillRect(266, 110, 348, 90);
+  g.fillStyle = 'rgba(255,190,110,0.18)'; g.fillRect(274, 118, 332, 74);
   // 노렌
   for (let i = 0; i < 6; i++) {
     g.fillStyle = i % 2 ? '#24324f' : '#2b3b5c';
-    g.fillRect(280 + i * 110, 110, 104, 30);
+    g.fillRect(276 + i * 55, 110, 51, 30);
   }
   g.fillStyle = '#f2ead8';
   g.font = 'bold 18px "Noto Serif KR", serif';
   g.textAlign = 'center';
-  g.fillText('深 夜 食 堂 · 동 네 호 프', 600, 132);
+  g.fillText('深 夜 食 堂 · 동 네 호 프', 440, 132);
   // 바닥
   floorBoards(g, 0, 200, W, H - 200, WOOD);
   // 카운터 뒤 바닥(마스터/알바 서는 자리)
-  g.fillStyle = '#3a2618'; g.fillRect(250, 200, 700, 40);
+  g.fillStyle = '#3a2618'; g.fillRect(260, 200, 360, 40);
   // 카운터 앞 발걸이 레일(스탠딩 바)
   g.strokeStyle = '#8a6a3a'; g.lineWidth = 4;
-  g.beginPath(); g.moveTo(262, 288); g.lineTo(938, 288); g.stroke();
+  g.beginPath(); g.moveTo(272, 288); g.lineTo(608, 288); g.stroke();
   g.fillStyle = '#5a4526';
-  for (let x = 280; x <= 920; x += 80) g.fillRect(x - 2, 272, 4, 18);
+  for (let x = 290; x <= 590; x += 75) g.fillRect(x - 2, 272, 4, 18);
   // 테이블
   HALL_TABLES.forEach(([x, y], i) => tableShadow(g, x, y, SIT_TABLES.has(i) ? 46 : 34));
   // 맥주 박스
   for (let i = 0; i < 3; i++) {
     g.fillStyle = i % 2 ? '#2f6f4f' : '#3a8060';
-    g.fillRect(140, 240 + i * 26, 70, 24);
-    g.strokeStyle = '#173a28'; g.strokeRect(140, 240 + i * 26, 70, 24);
+    g.fillRect(120, 240 + i * 26, 70, 24);
+    g.strokeStyle = '#173a28'; g.strokeRect(120, 240 + i * 26, 70, 24);
   }
   slidingDoor(g, s.door, '별 실', '#7a1f1a');
   slidingDoor(g, s.exit, '나가는 문', '#24324f');
   // 등불
-  lantern(g, 150, 70, '酒');
-  lantern(g, 282, 60, null);
-  lantern(g, 918, 60, null);
-  lantern(g, 1050, 70, '호');
+  lantern(g, 110, 70, '酒');
+  lantern(g, 226, 60, null);
+  lantern(g, 654, 60, null);
+  lantern(g, 770, 70, '호');
 }
 
 /** 카운터 앞판 — NPC/마스터 하반신을 가리기 위해 전경으로 분리 */
 function drawCounterFront(g) {
   const top = 214;
-  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(250, 272, 700, 10);
-  g.fillStyle = '#6e4a2f'; g.fillRect(250, top + 8, 700, 272 - top - 8);
-  g.fillStyle = '#8a5e3c'; g.fillRect(244, top, 712, 14);
-  g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(244, top, 712, 3);
-  for (let x = 270; x < 940; x += 60) {
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(260, 272, 360, 10);
+  g.fillStyle = '#6e4a2f'; g.fillRect(260, top + 8, 360, 272 - top - 8);
+  g.fillStyle = '#8a5e3c'; g.fillRect(254, top, 372, 14);
+  g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(254, top, 372, 3);
+  for (let x = 280; x < 610; x += 60) {
     g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(x, top + 14, 2, 272 - top - 14);
   }
   // 카운터 위 소품
-  const bottles = [[300, '#2e7d4f'], [318, '#3c9a62'], [880, '#8a6d2e'], [900, '#2e5d7d']];
+  const bottles = [[282, '#2e7d4f'], [298, '#3c9a62'], [574, '#8a6d2e'], [592, '#2e5d7d']];
   for (const [x, col] of bottles) {
     g.fillStyle = col; g.fillRect(x, top - 24, 10, 26); g.fillRect(x + 3, top - 32, 4, 10);
   }
   g.fillStyle = '#d9d2c4';
-  g.beginPath(); g.ellipse(720, top + 2, 26, 6, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(520, top + 2, 26, 6, 0, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#c45a2a';
-  g.beginPath(); g.ellipse(720, top - 2, 16, 5, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(520, top - 2, 16, 5, 0, 0, Math.PI * 2); g.fill();
 }
 
 function drawRoom(g, s) {

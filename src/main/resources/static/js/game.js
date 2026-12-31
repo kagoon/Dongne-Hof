@@ -39,7 +39,7 @@ const MOTION_MS = { special: 1700, lapel: 1400, bow: 1500, order: 2000, guide: 1
 const DOZE_AFTER_MS = 180_000;   // 이만큼 가만히 있으면 존다
 const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
 const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
-const NPC_HOME_ALONE = { x: 600, y: 240 };   // 알바의 제자리(카운터 안)
+const NPC_HOME_ALONE = { x: 440, y: 240 };   // 알바의 제자리(카운터 안)
 const NPC_SPEED = 150;
 // 알바의 홀 순회: 주문이 없으면 가끔 테이블을 돌며 한마디 건넨다.
 // 모든 화면에서 같은 때 같은 테이블로 가도록, 시각(40초 단위)에서 정한다.
@@ -59,7 +59,7 @@ const SMALL_TALK = [
   '처음 오셨죠? 편하게 계세요.',
   '저희 계란말이가 은근히 인기예요.',
 ];
-const COUNTER_ENDS = [212, 988];       // 카운터 양 끝 바깥(알바가 홀로 나오는 길)
+const COUNTER_ENDS = [236, 644];       // 카운터 양 끝 바깥(알바가 홀로 나오는 길)
 const COUNTER_LINE_Y = 278;
 const BOTTOM_BAR = 66;           // 화면 아래 채팅 바 높이(px). 장면이 그 밑에 깔리지 않게 비워 둔다      // 이보다 위(y 작음)는 카운터 앞판 뒤에 그린다
 
@@ -401,7 +401,7 @@ export class Game {
       return;
     }
     // 홀에서 마스터가 낸 요리는 카운터에서 바로 건넨다
-    if (e) this.#putDish(e, img, d.dish.name, { x: 600, y: 200 });
+    if (e) this.#putDish(e, img, d.dish.name, { x: 440, y: 200 });
     this.hooks.onDish?.(d);
   }
 
@@ -436,7 +436,7 @@ export class Game {
 
   /** 알바의 제자리(카운터 안). 마스터가 있으면 가운데를 내주고 오른쪽에 선다. */
   get npcHome() {
-    return this.counter?.mode === 'MASTER' && this.space?.type === 'HALL' ? { x: 800, y: 240 } : NPC_HOME_ALONE;
+    return this.counter?.mode === 'MASTER' && this.space?.type === 'HALL' ? { x: 580, y: 240 } : NPC_HOME_ALONE;
   }
 
   /** 알바가 제자리(카운터)에 한가하게 서 있는가 */
@@ -456,7 +456,7 @@ export class Game {
   /** 제자리로 되돌린다. deliver 면 들고 있던 주문은 그 자리에서 건넨 것으로 친다. */
   #npcReset(deliver) {
     const n = this.npc;
-    if (deliver) for (const job of n.jobs) if (!job.visit) this.#handOver(job, { x: 600, y: 200 });
+    if (deliver) for (const job of n.jobs) if (!job.visit) this.#handOver(job, { x: 440, y: 200 });
     Object.assign(n, { ...this.npcHome, tx: this.npcHome.x, ty: this.npcHome.y, state: 'idle', jobs: [], route: [], moving: false, flip: null, dir: 'down', bubble: null, motion: null, carry: false, idleAt: 0 });
   }
 

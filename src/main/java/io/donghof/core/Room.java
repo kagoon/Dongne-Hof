@@ -17,7 +17,7 @@ public final class Room {
     /** 공간 좌표계. 서버는 이 범위로 이동 목표를 클램프한다(장애물 판정은 클라이언트 몫). */
     public record Geometry(int width, int height, int minX, int minY, int maxX, int maxY,
                            int spawnX, int spawnY, int spawnSpread) {
-        public static final Geometry HALL = new Geometry(1200, 800, 40, 300, 1160, 770, 600, 700, 160);
+        public static final Geometry HALL = new Geometry(880, 650, 40, 300, 840, 622, 440, 500, 120);
         /** 홀 카운터 안쪽(마스터 전용) 최소 y */
         public static final int COUNTER_MIN_Y = 232;
         public static final Geometry PRIVATE = new Geometry(640, 480, 50, 170, 590, 450, 320, 380, 120);

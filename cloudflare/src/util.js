@@ -19,12 +19,12 @@ export const RULES = {
 };
 
 export const GEOMETRY = {
-  HALL: { width: 1200, height: 800, bounds: [40, 300, 1160, 770], spawn: [600, 700, 160], counterMinY: 232 },
+  HALL: { width: 880, height: 650, bounds: [40, 300, 840, 622], spawn: [440, 500, 120], counterMinY: 232 },
   PRIVATE: { width: 640, height: 480, bounds: [50, 170, 590, 450], spawn: [320, 380, 120] },
 };
 
 // 걸어서 통과할 수 없는 테이블(타원). 프론트 js/render/scenes.js 의 배치와 같아야 한다.
-const HALL_TABLES = [[235, 440], [480, 455], [725, 440], [970, 455], [355, 650], [600, 665], [845, 650]];
+const HALL_TABLES = [[210, 415], [440, 415], [670, 415], [325, 560], [555, 560]];
 export const TABLES = {
   HALL: HALL_TABLES.map(([x, y]) => ({ x, y, rx: 40, ry: 13 })),
   PRIVATE: [{ x: 212, y: 305, rx: 40, ry: 13 }, { x: 428, y: 305, rx: 40, ry: 13 }],
