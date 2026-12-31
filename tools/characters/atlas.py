@@ -28,6 +28,7 @@ for cid,w in walk.items():
     if w.get('s'):
         for f in frames[cid]['walk']: f['s']=w['s']
 for i in active['masters']: frames[i]['face']='right'
+for i,f in active.get('face',{}).items(): frames[i]['face']=f   # 그림 한 장뿐인 캐릭터가 보는 방향
 for cid,w in walk.items():
     if w.get('standFace'): frames[cid]['face']=w['standFace']   # 걷기 컷을 서 있는 그림으로 쓰는 캐릭터
 atlas.save('characters.webp',quality=92,method=6); atlas.save('characters.png')
