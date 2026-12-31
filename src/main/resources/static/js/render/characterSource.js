@@ -67,7 +67,6 @@ export class CharacterSource {
       set = { ready: false };
       this.sets.set(id, set);
       this.#loadSet(id, set);
-      if (!seated) this.seatSet(id);       // 앉는 순간 그림이 늦지 않게 같이 받아 둔다
     }
     return set.ready ? set : null;
   }

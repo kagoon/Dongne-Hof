@@ -69,6 +69,11 @@ export class AvatarRenderer {
     return !!set?.meta.motions[name];
   }
 
+  /** 앉은 동작 그림을 미리 받아 둔다(캐릭터가 많아져서, 앉을 때가 되어야 받는다) */
+  prepareSeat(avatar) {
+    if (avatar?.sprite) this.characters?.seatSet(avatar.sprite);
+  }
+
   /** 스툴에 앉을 수 있는 캐릭터인가 */
   canSit(avatar) {
     return !!(avatar?.sprite && this.characters?.canSit(avatar.sprite));

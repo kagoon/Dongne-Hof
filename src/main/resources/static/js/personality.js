@@ -46,10 +46,52 @@ TRAITS.ian = {
   words: [[/고마워|땡큐|하트|♡|❤️|❤|찡긋|윙크/, ['heart']]],
 };
 
+// 새 손님 16명: 걷기·마시기 같은 기본 동작은 같고, 캐릭터마다 전용 동작(special) 하나가 있다.
+// 전용 동작이 어떤 몸짓이냐에 따라 나오는 상황을 다섯 갈래로 나눈다.
+const KINDS = {
+  // 인사하는 몸짓(경례·양손 인사·브이): 누가 들어오거나 인사·작별할 때
+  greet: {
+    auto: [20, 45], idle30: ['look'], idle60: ['look'],
+    newcomer: ['special'], gift: ['special'], praise: ['laugh'], love: ['laugh'], offwork: ['laugh'], bye: ['special'],
+    words: [[/안녕|반가워|ㅎㅇ|하이|잘가|ㅂㅂ|바이/, ['special']]], greetBack: ['special'],
+  },
+  // 응원하는 몸짓(주먹 응원·엄지 척): 칭찬하거나 기운을 북돋울 때
+  cheer: {
+    auto: [20, 45], idle30: ['look'], idle60: ['look'],
+    newcomer: ['look'], gift: ['special'], praise: ['special'], love: ['laugh'], offwork: ['special'], bye: [],
+    words: [[/최고|짱|굿|좋아|가자|파이팅|화이팅|대박|나이스/, ['special']]],
+  },
+  // 혼자 하는 버릇(안경 정리·팔짱·이어폰·비니·볼 콕): 가만히 있을 때, 생각할 때
+  habit: {
+    auto: [20, 40], idle30: ['special'], idle60: ['look', 'special'],
+    newcomer: ['look'], gift: [], praise: ['special'], love: [], offwork: [], bye: [],
+    words: [[/음\.\.\.|잠깐|글쎄|그러니까|흠/, ['special']]], approach: ['special'],
+  },
+  // 애정 표현(손하트·양손 하트·손키스·윙크): 고맙거나 좋을 때
+  love: {
+    auto: [20, 45], idle30: ['look'], idle60: ['look'],
+    newcomer: ['laugh'], gift: ['special'], praise: ['special'], love: ['special'], offwork: ['laugh'], bye: ['special'],
+    words: [[/사랑해|좋아해|고마워|땡큐|하트|♡|❤️|❤|찡긋|윙크/, ['special']]],
+  },
+  // 수줍은 몸짓(꽃받침·입 가리기): 칭찬받거나 부끄러울 때
+  shy: {
+    auto: [20, 45], idle30: ['look'], idle60: ['look'],
+    newcomer: ['look'], gift: ['special'], praise: ['special'], love: ['special'], offwork: ['laugh'], bye: [],
+    words: [[/헤헤|히히|부끄|꺄|>_<|예쁘|이쁘|귀엽|귀여/, ['special']]],
+  },
+};
+const KIND_OF = {
+  c43: 'greet', c52: 'greet', c55: 'greet',
+  c44: 'cheer', c45: 'cheer',
+  c46: 'habit', c47: 'habit', c48: 'habit', c50: 'habit', c56: 'habit',
+  c49: 'love', c51: 'love', c54: 'love', c57: 'love',
+  c53: 'shy', c58: 'shy',
+};
+
 const PLAIN = { auto: [15, 40], idle30: ['look'], idle60: ['look'], newcomer: [], gift: [], praise: [], love: [], offwork: [], bye: [], words: [] };
 
 export function traitsOf(avatar) {
-  return TRAITS[WHO[avatar?.sprite]] ?? PLAIN;
+  return TRAITS[WHO[avatar?.sprite]] ?? KINDS[KIND_OF[avatar?.sprite]] ?? PLAIN;
 }
 
 // 모든 캐릭터에 공통인 채팅 낱말

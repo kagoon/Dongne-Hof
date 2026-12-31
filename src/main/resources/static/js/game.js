@@ -35,7 +35,7 @@ const PRI = { direct: 2, social: 3, chat: 4, habit: 5, doze: 6, look: 7 };
 const SAME_MOTION_MS = 5000;     // 같은 동작을 연달아 하지 않는다
 const CHAT_MOTION_MS = 3000;     // 채팅으로 나오는 동작 사이의 간격
 const NEAR = 320;                // 남에게 저절로 반응하는 거리
-const MOTION_MS = { lapel: 1400, bow: 1500, order: 2000, guide: 1800, serve: 1600, polish: 2000, laugh: 1500, wave: 1400, heart: 1600, primp: 1800, fold: 2600, look: 2000, blink: 600, wink: 1000, sigh: 1800, hair: 1400, sleeve: 1400, watch: 1700, flower: 1600 };
+const MOTION_MS = { special: 1700, lapel: 1400, bow: 1500, order: 2000, guide: 1800, serve: 1600, polish: 2000, laugh: 1500, wave: 1400, heart: 1600, primp: 1800, fold: 2600, look: 2000, blink: 600, wink: 1000, sigh: 1800, hair: 1400, sleeve: 1400, watch: 1700, flower: 1600 };
 const DOZE_AFTER_MS = 180_000;   // 이만큼 가만히 있으면 존다
 const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
 const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
@@ -873,8 +873,30 @@ export class Game {
     this.#walkTo(me, to.x, to.y);
   }
 
+  /**
+   * 같은 자리에 둘이 겹쳤으면 늦게 온 쪽이 옆 빈자리로 옮긴다.
+   * 걷는 중인 사람의 최종 목적지는 다른 화면에서 알 수 없어서(경유점만 오간다), 둘이 거의 동시에 같은 자리를 고르면 겹칠 수 있다.
+   * 각자 자기 캐릭터만 옮기므로 "누가 먼저 멈췄나"로 정하고, 거의 동시면 id 가 큰 쪽이 옮긴다.
+   */
+  #unstack() {
+    const now = performance.now();
+    if (now < (this.unstackAt ?? 0)) return;
+    this.unstackAt = now + 600;
+    const me = this.entities.get(this.selfId);
+    if (!me || me.moving || me.path?.length || this.steerDir || !this.scene) return;
+    const table = this.scene.tables.find((t) => t.seats.some((q) => Math.hypot(q.x - me.x, q.y - me.y) < 3));
+    if (!table) return;
+    const other = [...this.entities.values()].find((o) => o !== me && !o.moving && Math.hypot(o.x - me.x, o.y - me.y) < 16);
+    if (!other) return;
+    const lead = (me.arrivedAt ?? 0) - (other.arrivedAt ?? 0);       // 양수: 상대가 먼저 와 있었다
+    if (lead < -300 || (Math.abs(lead) <= 300 && me.id < other.id)) return;   // 내가 먼저다 → 상대가 옮긴다
+    const dest = this.#freeSeat(table, me, me.x, me.y);
+    if (Math.hypot(dest.x - me.x, dest.y - me.y) > 3) this.#go(me, dest);
+  }
+
   #update(dt) {
     this.#steer();
+    this.#unstack();
     for (const e of this.entities.values()) {
       const dx = e.tx - e.x;
       const dy = e.ty - e.y;
@@ -897,7 +919,8 @@ export class Game {
       e.t += dt;
       const t = performance.now();
       if (e.motion && e.motion.until <= t) e.motion = null;
-      if (e.wasMoving && !e.moving) { e.stoppedAt = t; this.#arrived(e); }
+      if (e.moving && this.scene?.stoolAt(e.tx, e.ty)) this.renderer.prepareSeat(e.avatar);   // 스툴로 가는 중이면 앉은 그림을 미리 받는다
+      if (e.wasMoving && !e.moving) { e.stoppedAt = t; e.arrivedAt = t; this.#arrived(e); }
       // 스툴 자리에 멈춰 있고 앉는 그림이 있는 캐릭터는 앉는다(처음 보는 순간 이미 앉아 있던 사람은 앉은 채로)
       if (!e.moving && !e.seat && dist <= 1) {
         const stool = this.renderer.canSit(e.avatar) ? this.scene?.stoolAt(e.x, e.y) : null;
