@@ -39,7 +39,7 @@ const MOTION_MS = { special: 1700, lapel: 1400, bow: 1500, order: 2000, guide: 1
 const DOZE_AFTER_MS = 180_000;   // 이만큼 가만히 있으면 존다
 const DISH_ARRIVE_MS = 700;      // 카운터에서 날아오는 시간
 const BITE_EVERY_MS = 3200;      // 한 입 먹는 간격
-const NPC_HOME = { x: 600, y: 240 };   // 알바의 제자리(카운터 안)
+const NPC_HOME_ALONE = { x: 600, y: 240 };   // 알바의 제자리(카운터 안)
 const NPC_SPEED = 150;
 // 알바의 홀 순회: 주문이 없으면 가끔 테이블을 돌며 한마디 건넨다.
 // 모든 화면에서 같은 때 같은 테이블로 가도록, 시각(40초 단위)에서 정한다.
@@ -75,7 +75,7 @@ export class Game {
     this.entities = new Map();
     this.particles = [];
     this.counter = { mode: 'ALBA', name: '알바' };
-    this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', ...NPC_HOME });
+    this.npc = this.#makeEntity({ id: '__npc', nickname: '알바', avatar: ALBA_AVATAR, role: 'NPC', ...NPC_HOME_ALONE });
     Object.assign(this.npc, { state: 'idle', jobs: [], route: [], waitUntil: 0, retries: 0, byeUntil: 0, carry: false, idleAt: 0, roundSlot: 0 });
     this.dishImages = new Map();
     this.dishes = [];              // 테이블 위에 놓인 안주·술
@@ -150,8 +150,7 @@ export class Game {
       }
       case 'npc.say': {
         // 누군가 알바를 불렀으면(toId) 그 손님 곁으로 걸어가서 말한다
-        const canWalk = this.space?.type === 'PRIVATE' || this.counter.mode === 'ALBA';
-        if (d.toId && canWalk && this.entities.has(d.toId)) this.npc.jobs.push({ visit: true, forId: d.toId, text: d.text });
+        if (d.toId && this.entities.has(d.toId)) this.npc.jobs.push({ visit: true, forId: d.toId, text: d.text });
         else if (this.#npcVisible()) this.#say(this.npc, d.text, 6500);
         this.hooks.onChatLog?.(d.name, d.text, 'npc', d.suggest ? { suggest: d.suggest } : null);
         return;
@@ -174,15 +173,10 @@ export class Game {
       case 'counter': {
         const was = this.counter.mode;
         this.counter = d;
-        if (d.mode === 'ALBA') this.npc.nickname = d.name;   // 사장님이 오면 알바는 제 이름표 그대로 인사하고 들어간다
-        if (this.space?.type === 'HALL') {
-          if (d.mode !== 'ALBA') {              // 사장님 복귀: 알바는 인사하고 들어간다
-            this.#npcReset(true);
-            if (was === 'ALBA' && this.#npcMotion('wave')) this.npc.byeUntil = performance.now() + MOTION_MS.wave;
-          } else if (was !== 'ALBA') {          // 사장님 부재: 알바가 나와서 인사
-            this.npc.byeUntil = 0;
-            this.#npcMotion('bow');
-          }
+        // 마스터가 오가도 알바는 계속 근무한다: 제자리에 있으면 고개 숙여 인사만 한다
+        if (this.space?.type === 'HALL' && was !== d.mode && this.#npcFree()) {
+          this.#npcReset(false);              // 마스터가 있으면 카운터 한쪽으로 비켜 선다
+          this.#npcMotion('bow');
         }
         this.hooks.onCounter?.(d);
         return;
@@ -201,7 +195,7 @@ export class Game {
     this.entities.clear();
     for (const p of d.players) this.entities.set(p.id, this.#makeEntity(p));
     this.counter = d.counter;
-    this.npc.nickname = d.counter.name;
+    this.npc.nickname = d.counter.alba ?? '알바';     // 알바 이름표는 마스터가 있어도 알바 이름
     this.#npcReset(false);
     this.dishes = [];
     this.hoverTable = null;
@@ -401,9 +395,8 @@ export class Game {
       img.src = d.dish.imageUrl;
       this.dishImages.set(d.dish.imageUrl, img);
     }
-    // 알바가 직접 들고 간다: 홀은 알바 근무 중일 때, 별실은 언제나(마스터의 요리도 알바가 나른다)
-    const carried = this.space?.type === 'PRIVATE' || this.counter.mode === 'ALBA';
-    if (e && carried) {
+    // 알바가 직접 들고 간다(마스터가 만든 요리도 알바가 나른다)
+    if (e) {
       this.npc.jobs.push({ d, img });
       return;
     }
@@ -438,13 +431,17 @@ export class Game {
   /** 홀에서는 알바 근무 중일 때 늘 보이고, 별실에서는 서빙하러 들어와 있는 동안만 보인다 */
   #npcVisible() {
     if (!this.space) return false;
-    // 홀: 알바 근무 중이거나, 사장님이 돌아와 인사하고 들어가는 잠깐 동안
-    return this.space.type === 'HALL' ? (this.counter.mode === 'ALBA' || performance.now() < this.npc.byeUntil) : this.npc.state !== 'idle';
+    return this.space.type === 'HALL' ? true : this.npc.state !== 'idle';
+  }
+
+  /** 알바의 제자리(카운터 안). 마스터가 있으면 가운데를 내주고 오른쪽에 선다. */
+  get npcHome() {
+    return this.counter?.mode === 'MASTER' && this.space?.type === 'HALL' ? { x: 800, y: 240 } : NPC_HOME_ALONE;
   }
 
   /** 알바가 제자리(카운터)에 한가하게 서 있는가 */
   #npcFree() {
-    return this.space?.type === 'HALL' && this.counter.mode === 'ALBA' && this.npc.state === 'idle' && !this.npc.jobs.length;
+    return this.space?.type === 'HALL' && this.npc.state === 'idle' && !this.npc.jobs.length;
   }
 
   /** 알바 동작(인사·주문 받아 적기·잔 닦기 등). 그 그림이 없으면 아무 일도 없다. */
@@ -460,7 +457,7 @@ export class Game {
   #npcReset(deliver) {
     const n = this.npc;
     if (deliver) for (const job of n.jobs) if (!job.visit) this.#handOver(job, { x: 600, y: 200 });
-    Object.assign(n, { ...NPC_HOME, tx: NPC_HOME.x, ty: NPC_HOME.y, state: 'idle', jobs: [], route: [], moving: false, flip: null, dir: 'down', bubble: null, motion: null, carry: false, idleAt: 0 });
+    Object.assign(n, { ...this.npcHome, tx: this.npcHome.x, ty: this.npcHome.y, state: 'idle', jobs: [], route: [], moving: false, flip: null, dir: 'down', bubble: null, motion: null, carry: false, idleAt: 0 });
   }
 
   #handOver(job, from) {
@@ -477,7 +474,7 @@ export class Game {
     const pts = [];
     let from = { x: n.x, y: n.y };
     if (this.space.type === 'HALL' && n.y < COUNTER_LINE_Y) {
-      const endX = e.x < NPC_HOME.x ? COUNTER_ENDS[0] : COUNTER_ENDS[1];
+      const endX = e.x < this.npcHome.x ? COUNTER_ENDS[0] : COUNTER_ENDS[1];
       pts.push({ x: endX, y: n.y }, { x: endX, y: minY + 6 });
       from = pts[1];
     }
@@ -542,9 +539,9 @@ export class Game {
     const n = this.npc;
     n.state = 'returning';
     if (this.space.type === 'HALL') {
-      const endX = n.x < NPC_HOME.x ? COUNTER_ENDS[0] : COUNTER_ENDS[1];
+      const endX = n.x < this.npcHome.x ? COUNTER_ENDS[0] : COUNTER_ENDS[1];
       const gate = { x: endX, y: this.space.bounds[1] + 6 };
-      n.route = [...this.scene.route({ x: n.x, y: n.y }, gate), { x: endX, y: NPC_HOME.y }, { ...NPC_HOME }];
+      n.route = [...this.scene.route({ x: n.x, y: n.y }, gate), { x: endX, y: this.npcHome.y }, { ...this.npcHome }];
     } else {
       n.route = this.scene.route({ x: n.x, y: n.y }, this.scene.exitSpot());
     }
@@ -554,7 +551,6 @@ export class Game {
     const n = this.npc;
     n.t += dt;
     if (!this.space || !this.scene) return;
-    if (this.space.type === 'HALL' && this.counter.mode !== 'ALBA') return;
     if (n.motion && n.motion.until <= now) n.motion = null;
     if (n.state === 'idle') {
       if (n.jobs.length) return this.#npcDepart();

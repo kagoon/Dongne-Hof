@@ -168,7 +168,7 @@ export class Space extends DurableObject {
         if (counter.detachAt <= now && !this.#masterSocket()) {
           await this.ctx.storage.delete('counter');
           this.#broadcast('counter', { mode: 'ALBA', name: ALBA_NAME });
-          this.#broadcast('npc.say', { name: ALBA_NAME, text: '마스터가 자리를 비웠습니다. 지금부터 주문은 제가 받겠습니다.' });
+          this.#broadcast('npc.say', { name: ALBA_NAME, text: '마스터가 자리를 비웠습니다. 지금부터 주문도 제가 받겠습니다.' });
           await this.#drainOrdersToAlba();
         } else if (counter.detachAt > now) {
           next = Math.min(next, counter.detachAt);
@@ -256,7 +256,7 @@ export class Space extends DurableObject {
       await this.ctx.storage.put('counter', { masterId: att.id, nickname: att.n });
       if (wasAlba) {
         this.#broadcast('counter', await this.#counterView());
-        this.#broadcast('npc.say', { name: ALBA_NAME, text: '마스터가 오셨습니다. 저는 주방으로 들어가겠습니다.' }, ws);
+        this.#broadcast('npc.say', { name: ALBA_NAME, text: '마스터가 오셨습니다. 서빙은 제가 계속 하겠습니다.' }, ws);
       }
     }
     this.#send(ws, 'snapshot', {
@@ -273,7 +273,7 @@ export class Space extends DurableObject {
     } else if (isMaster) {
       // 재접속한 마스터에게 밀린 주문서를 다시 보여 준다
       for (const o of (await this.ctx.storage.list({ prefix: 'order:' })).values()) this.#send(ws, 'order.new', o);
-    } else if (!existing && !resume && !(await this.ctx.storage.get('counter'))) {
+    } else if (!existing && !resume) {      // 마스터가 있어도 알바가 맞이한다
       this.#send(ws, 'npc.say', { name: ALBA_NAME, text: alba.greet(att.n) });
     }
   }
@@ -519,7 +519,7 @@ export class Space extends DurableObject {
 
   async #counterView() {
     const counter = await this.ctx.storage.get('counter');
-    return counter ? { mode: 'MASTER', name: `마스터 ${counter.nickname}` } : { mode: 'ALBA', name: ALBA_NAME };
+    return counter ? { mode: 'MASTER', name: `마스터 ${counter.nickname}`, alba: ALBA_NAME } : { mode: 'ALBA', name: ALBA_NAME, alba: ALBA_NAME };
   }
 
   async #hallCounterView() {

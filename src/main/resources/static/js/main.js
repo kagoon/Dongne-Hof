@@ -8,6 +8,7 @@ import { CharacterSource } from './render/characterSource.js';
 import { Game } from './game.js';
 import { api, createNet } from './net.js';
 import { unlockAudio } from './sound.js';
+import { bgmWanted, setBgm, startBgm, stopBgm } from './bgm.js';
 
 const $ = (sel) => document.querySelector(sel);
 const params = new URLSearchParams(location.search);
@@ -110,7 +111,7 @@ async function refreshStatus() {
   try {
     const s = await api.status();
     loadedVersion ??= s.version ?? null;
-    $('#hallStatus').textContent = `홀 ${s.hall.count}/${s.hall.capacity}명 · 별실 ${s.rooms}개 · ${s.counter.name} 근무중`;
+    $('#hallStatus').textContent = `홀 ${s.hall.count}/${s.hall.capacity}명 · 별실 ${s.rooms}개 · ${s.counter.mode === 'MASTER' ? `${s.counter.name}·알바` : s.counter.name} 근무중`;
     applyTaken(s.taken);
   } catch {
     $('#hallStatus').textContent = '가게 문 여는 중…';
@@ -257,6 +258,7 @@ function startGame(res, invite = null, resumed = false) {
   saveSession({});
   $('#entry').hidden = true;
   $('#game').hidden = false;
+  startBgm();          // 꺼 두지 않았으면 배경음악을 튼다(새로고침으로 돌아온 경우에는 화면을 한 번 누를 때 소리가 난다)
   if (inviteCode) history.replaceState(null, '', location.pathname);
 
   game ??= new Game($('#stage'), renderer, {
@@ -273,7 +275,7 @@ function startGame(res, invite = null, resumed = false) {
     onSnapshot: (d) => onSnapshot(d),
     onChatLog: (name, text, kind, extra) => logChat(name, text, kind, extra),
     onCounter: (c) => {
-      $('#counterBadge').replaceChildren(...(c.mode === 'MASTER' ? [`🍶 ${c.name}`, wide(' 영업중')] : ['🧑‍🍳 알바', wide(' 부르기')]));
+      $('#counterBadge').replaceChildren(...(c.mode === 'MASTER' ? [`🍶 ${c.name}`, wide(' · 🧑‍🍳 알바')] : ['🧑‍🍳 알바', wide(' 부르기')]));
     },
     onDish: (d) => showDish(d),
     onRoster: (count) => renderSpaceName(count),
@@ -299,6 +301,7 @@ function startGame(res, invite = null, resumed = false) {
       net = null;
       clearSession();
       $('#game').hidden = true;
+      stopBgm();
       $('#entry').hidden = false;
       $('#entryError').textContent = '이전 자리가 정리됐어요. 다시 입장해 주세요.';
       requestAnimationFrame(previewLoop);
@@ -448,6 +451,17 @@ $('#historyBtn').addEventListener('click', () => {
   if (!p.hidden) $('#historyList').scrollTop = $('#historyList').scrollHeight;
 });
 $('#historyClose').addEventListener('click', () => { $('#historyPanel').hidden = true; });
+
+// 배경음악 켜고 끄기(고른 값은 다음에도 그대로)
+function paintBgm() {
+  const on = bgmWanted();
+  $('#bgmBtn').textContent = on ? '🎵' : '🔇';
+  $('#bgmBtn').setAttribute('aria-pressed', String(on));
+}
+paintBgm();
+$('#bgmBtn').addEventListener('click', () => { unlockAudio(); setBgm(!bgmWanted()); paintBgm(); });
+// 새로고침으로 돌아오면 브라우저가 소리를 막아 둔다: 처음 화면을 누르거나 키를 칠 때 풀어 준다
+for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { if (!$('#game').hidden) unlockAudio(); }, { passive: true });
 
 // 알바 부르기(홀·별실 어디서나): 위쪽 '알바' 표시를 누른다
 $('#counterBadge').addEventListener('click', (e) => {

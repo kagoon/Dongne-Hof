@@ -11,6 +11,9 @@ function audio() {
   return ctx;
 }
 
+/** 배경음악과 같이 쓰는 오디오 장치 */
+export function audioContext() { return audio(); }
+
 /** 첫 사용자 입력 때 호출(모바일 자동재생 정책) */
 export function unlockAudio() { audio(); }
 
